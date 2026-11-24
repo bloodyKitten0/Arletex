@@ -67,3 +67,9 @@ tools/
 *.jpeg
 lib64/
 next.md
+scratchpad/
+.ruff_cache/
+.arletex
+.arletex/
+
+

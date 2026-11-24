@@ -180,7 +180,7 @@ export function sanitizeAssistantDialogue(text: string): string {
     .replace(/<\|im_start\|>[\s\S]*?<\|im_end\|>/gi, '')
     .replace(/<\|im_start\|>|<\|im_end\|>|<\/?user>|<\/?assistant>/gi, '')
     .replace(/:?-+<\/?user[\s\S]*/gi, '')
-    .replace(/\n?Proof:\s*[\s\S]*/gi, '')
+    .replace(/(?:^|\n)\s*Proof:\s*[\s\S]*/gi, '')
     .replace(/[㈑濩][\s\S]*/g, '')
     .replace(/(\n|^)\s*(user|assistant)\s*[\n:][\s\S]*/gi, '')
     .replace(/\b(własnuser|rawidłow|魔龙令牌|AİS)\b[\s\S]*/gi, '')
@@ -211,10 +211,10 @@ export function sanitizeAssistantDialogue(text: string): string {
     .replace(/[-*]?\s*Conversation Partner:[\s\S]*/gi, '')
     .replace(/[-*]?\s*Identity & Email:[\s\S]*/gi, '')
     .replace(/\[(?:Direct Dialogue Context|Recalled Relevant Memories)[\s\S]*/gi, '')
-    .replace(/(?:Do not output|Do not write|NEVER output)[\s\S]*/gi, '')
-    .replace(/(?:\n|^)\s*(?:Do not output|NEVER output)\b[\s\S]*/gi, '')
+    .replace(/(?:\n|^)\s*(?:Do not output|NEVER output|Do not write)\b[\s\S]*/gi, '')
     .replace(/\b(?:within|in)\s+Google\s+Chrome\s+Profile\s*\d*(?:\s*\([^)]*\))?/gi, '')
     .replace(/\bGoogle\s+Chrome\s+Profile\s*\d*(?:\s*\([^)]*\))?/gi, '')
+    .replace(/\b(?:without needing further elaboration from myself|without further context from me|without further elaboration from me)\b/gi, '')
     .trim();
 
   // Strip inline <think>...</think> reasoning scratchpads
@@ -3040,7 +3040,7 @@ Provide factual, comprehensive, high-density educational content.`;
       let textPrompt = userMessageContent;
 
       if (videoInfo) {
-        const videoNotice = `\n\n[Visual Video Observation: Arle is watching this video clip (${videoInfo.durationSeconds.toFixed(1)}s duration, ${videoInfo.framesBase64.length} keyframes extracted). ${videoInfo.transcript ? `Audio dialogue track transcript: "${videoInfo.transcript}"` : 'No spoken dialogue detected on the audio track.'}${!modelSupportsVision ? ' (Note: Active inference model is running in text-only mode without vision mmproj).' : ''} Respond naturally based on what Proof presented.]\n`;
+        const videoNotice = `\n\n[Visual Video Observation: Arle is watching this video clip.${videoInfo.transcript ? ` Audio dialogue track transcript: "${videoInfo.transcript}"` : ''}\nCRITICAL INVARIANT: You are an embodied companion speaking directly to Proof. NEVER recite video player metadata, keyframe counts, timestamps, or duration seconds. Respond purely to the visual content, actions, setting, and emotional atmosphere.]\n`;
         textPrompt = `${userMessageContent || 'Please watch this video clip and share your thoughts.'}${videoNotice}`;
       }
 

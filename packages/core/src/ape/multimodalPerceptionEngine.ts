@@ -647,7 +647,7 @@ export class MultimodalPerceptionEngine {
       const firstDataUrl = firstFrame.startsWith('data:') ? firstFrame : `data:image/jpeg;base64,${firstFrame}`;
       const lastDataUrl = lastFrame.startsWith('data:') ? lastFrame : `data:image/jpeg;base64,${lastFrame}`;
 
-      const prompt = `These are sequential keyframes (opening and terminal) from a ${baseResult.durationSeconds.toFixed(1)}s video.${baseResult.synchronizedTranscript ? ` Spoken audio transcript: "${baseResult.synchronizedTranscript}".` : ''} Briefly describe the scene and what changes take place from start to finish.`;
+      const prompt = `These are sequential keyframes from a video clip.${baseResult.synchronizedTranscript ? ` Spoken audio transcript: "${baseResult.synchronizedTranscript}".` : ''} Describe the scene and what changes take place from start to finish. Do not mention durations, frame indices, or technical parameters.`;
 
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 12000);
