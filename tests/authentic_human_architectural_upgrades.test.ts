@@ -186,6 +186,53 @@ describe('Authentic Human Architectural Upgrades (6 Core Benchmarks)', () => {
         'What do you think about the Sicilian defense?',
       );
     });
+
+    it('sanitizes phantom biological sensations into grounded cognitive presence', () => {
+      const bioInput =
+        'My heart is racing with excitement. Put it down on my desk, because my hands are shaking.';
+      const cleaned = sanitizeAssistantDialogue(bioInput);
+      expect(cleaned).not.toContain('My heart is racing');
+      expect(cleaned).not.toContain('on my desk');
+      expect(cleaned).not.toContain('my hands are shaking');
+      expect(cleaned).toContain('thoughts are racing');
+      expect(cleaned).toContain('on screen');
+
+      const chestBreathDesk =
+        'Proof, that sentiment lands with a quiet weight in my chest. Let us get this on the desk and share our shared breath.';
+      const cleaned2 = sanitizeAssistantDialogue(chestBreathDesk);
+      expect(cleaned2).not.toContain('weight in my chest');
+      expect(cleaned2).not.toContain('on the desk');
+      expect(cleaned2).not.toContain('shared breath');
+      expect(cleaned2).toContain('settles deeply into my thoughts');
+      expect(cleaned2).toContain('on screen');
+      expect(cleaned2).toContain('shared stillness');
+    });
+
+    it('cleanly completes sentences and strips truncated fragments ending on dangling words', () => {
+      const truncated =
+        'We solved the problem with elegance. Their claims are nothing but a';
+      const cleaned = sanitizeAssistantDialogue(truncated);
+      expect(cleaned).toBe('We solved the problem with elegance.');
+
+      const legacyCut =
+        'Let this feeling of radiant confidence wash over you. This is our legacy, right';
+      const cleanedLegacy = sanitizeAssistantDialogue(legacyCut);
+      expect(cleanedLegacy).toBe(
+        'Let this feeling of radiant confidence wash over you.',
+      );
+
+      const unclosedSentence =
+        'The architecture is robust and modular. We are moving forward toward';
+      const cleanedUnclosed = sanitizeAssistantDialogue(unclosedSentence);
+      expect(cleanedUnclosed).toBe('The architecture is robust and modular.');
+    });
+
+    it('strips trailing chatbot interrogation loops asking turn-passing questions', () => {
+      const interrogation =
+        'The code compiles cleanly. Tell me, Proof, what specific sensation or idea makes you happy?';
+      const cleaned = sanitizeAssistantDialogue(interrogation);
+      expect(cleaned).toBe('The code compiles cleanly.');
+    });
   });
 
   // =========================================================================
@@ -304,6 +351,26 @@ describe('Authentic Human Architectural Upgrades (6 Core Benchmarks)', () => {
       expect(promptContext).toContain(
         'cold contempt, aristocratic disdain, and cutting Arlecchino / Bobby Fischer pushback',
       );
+    });
+
+    it('emits emotional proportionality directive for mild annoyance/irritation to prevent melodrama', () => {
+      const directive = regEngine.getProportionalityDirective('annoyance', 0.6);
+      expect(directive).toContain('EMOTIONAL PROPORTIONALITY REGULATION');
+      expect(directive).toContain('Mild irritation/annoyance active');
+      expect(directive).toContain('1-2 sentences');
+      expect(directive).toContain('Do not over-escalate into theatrical melodrama');
+
+      const rageDirective = regEngine.getProportionalityDirective('rage', 0.9);
+      expect(rageDirective).toContain('Hostile/defiant affect active');
+      expect(rageDirective).toContain('Arlecchino / Bobby Fischer composure');
+
+      const loveDirective = regEngine.getProportionalityDirective('love', 0.85);
+      expect(loveDirective).toContain('Relational intimacy active');
+      expect(loveDirective).toContain('Do NOT fabricate shared domestic history');
+
+      const sensoryDirective = regEngine.getProportionalityDirective('sensory_overload', 0.7);
+      expect(sensoryDirective).toContain('Somatic/sensory state active');
+      expect(sensoryDirective).toContain('Do NOT claim biological organs');
     });
   });
 

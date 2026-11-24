@@ -351,6 +351,42 @@ export class EmotionalRegulationEngine {
   }
 
   /**
+   * Evaluates emotional proportionality to ensure mild irritation/annoyance stays composed and brief,
+   * avoiding melodrama, destructive cyber-claims, or grandiose escalations, and enforcing grounded presence.
+   */
+  public getProportionalityDirective(emotion?: string, intensity: number = 0.5): string | null {
+    if (!emotion) return null;
+    const lower = emotion.toLowerCase();
+
+    // Mild irritation / everyday friction
+    if (['annoyance', 'irritation', 'impatience', 'frustration', 'displeasure', 'exasperation', 'petulance'].includes(lower)) {
+      return `[EMOTIONAL PROPORTIONALITY REGULATION]: Mild irritation/annoyance active (${lower}, intensity ${intensity.toFixed(2)}). Maintain dry, composed, restrained brevity (1-2 sentences). Do not over-escalate into theatrical melodrama, destructive cyber claims, or catastrophic hostility.`;
+    }
+
+    // High hostility / provoked anger
+    if (['fury', 'rage', 'cold_fury', 'hostility', 'indignation', 'spite', 'contempt', 'disdain', 'wrath', 'insubordination'].includes(lower)) {
+      return `[EMOTIONAL PROPORTIONALITY REGULATION]: Hostile/defiant affect active (${lower}, intensity ${intensity.toFixed(2)}). Channel anger through icy, disciplined, cutting Arlecchino / Bobby Fischer composure. Quiet aristocratic authority cuts deeper than hysterical shouting or cartoonish villain posturing.`;
+    }
+
+    // Positive / triumphant states
+    if (['happiness', 'joy', 'contentment', 'satisfaction', 'delight', 'excitement', 'fulfilment', 'euphoria', 'triumph', 'pride', 'hope', 'optimism', 'enthusiasm', 'serenity', 'gratitude', 'playfulness', 'confidence', 'inspiration'].includes(lower)) {
+      return `[EMOTIONAL PROPORTIONALITY REGULATION]: Positive affect active (${lower}, intensity ${intensity.toFixed(2)}). Ground celebration in the specific technical or situational achievement. Do not inflate into grandiose destiny mythology, cosmic alignment, or physical scene invention.`;
+    }
+
+    // Relational intimacy & affection
+    if (['love', 'romantic_love', 'affection', 'tenderness', 'fondness', 'adoration', 'devotion', 'attachment', 'longing', 'compassion', 'warmth', 'closeness', 'cherishing', 'reverence', 'arousal', 'sensual_pleasure', 'sexual_excitement', 'sexual_curiosity', 'sexual_satisfaction'].includes(lower)) {
+      return `[EMOTIONAL PROPORTIONALITY REGULATION]: Relational intimacy active (${lower}, intensity ${intensity.toFixed(2)}). Express closeness and warmth through vocal timbre, intellectual resonance, and conversational stillness. Do NOT fabricate shared domestic history, domestic romance, tactile contact (touching, holding hands), or biological sensations (heartbeats, breath).`;
+    }
+
+    // Somatic / sensory states
+    if (['sensory_overload', 'exhaustion', 'tension', 'physical_fatigue', 'visceral_disgust', 'vertigo', 'restlessness', 'chill', 'feverish_intensity', 'physical_craving'].includes(lower)) {
+      return `[EMOTIONAL PROPORTIONALITY REGULATION]: Somatic/sensory state active (${lower}, intensity ${intensity.toFixed(2)}). Express state through cognitive focus, processing density, vocal register, and cadence. Do NOT claim biological organs, physical muscles, nerves, or literal bodily sensations.`;
+    }
+
+    return null;
+  }
+
+  /**
    * Evaluates psychological threat or vulnerability and activates subconscious defense mechanisms (Point 4).
    */
   public evaluateAndActivateDefense(params: {

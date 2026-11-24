@@ -2041,7 +2041,7 @@ export class ApeService {
     }
 
     const somatic = this.getExpressiveSomaticState();
-    const somaticLine = `\n- Somatic Expressive Presence: Posture: ${somatic.posture}, Gaze: ${somatic.gaze}, Micro-expression: ${somatic.microExpression}, Gestural readiness: ${somatic.gesturalReadiness}, Vocal tone: "${somatic.vocalRegister}". Dominant feeling: ${somatic.dominantEmotion}.`;
+    const somaticLine = `\n- Somatic Expressive Presence: Posture: ${somatic.posture}, Gaze: ${somatic.gaze}, Micro-expression: ${somatic.microExpression}, Gestural readiness: ${somatic.gesturalReadiness}, Vocal tone: "${somatic.vocalRegister}". Dominant feeling: ${somatic.dominantEmotion}. Express presence through vocal demeanor, intellectual focus, and conversational stillness. Do NOT narrate bodily gestures, claim physical bodily actions, or claim literal biological physiology (e.g. heartbeat, pulse, blood, breath, chest tightness, physical hands or desks).`;
 
     const latestDream = this.getLatestDream();
     let dreamLine = '';
@@ -2128,6 +2128,14 @@ export class ApeService {
       defenseLine = `\n- [ACTIVE PSYCHOLOGICAL DEFENSE: ${activeDefense.type.toUpperCase()}]: ${activeDefense.manifestation.behavioralRule} Tone: ${activeDefense.manifestation.dialogueTone}.`;
     }
 
+    const targetEmotion = topAcute?.emotionId || dominantEmotions[0]?.emotionId || aff.currentMood;
+    const targetIntensity = topAcute?.intensity ?? dominantEmotions[0]?.intensity ?? 0.5;
+    const propDirective = this.emotionalRegulationEngine.getProportionalityDirective(
+      targetEmotion,
+      targetIntensity,
+    );
+    const proportionalityLine = propDirective ? `\n- ${propDirective}` : '';
+
     const personalSpaceLine = this.personalEnvironmentEngine.formatPromptContext();
     const tasteProfileLine = this.playHumourAestheticsEngine.formatPromptContext();
     const registerGuidance = this.expressiveIdentityEngine.formatRegisterPromptGuidance();
@@ -2136,7 +2144,7 @@ export class ApeService {
 [Active Psychology Engine (APE Phase 1 Live State)]
 - Current Persistent Mood: ${aff.currentMood.toUpperCase()}
 - Affective Dimensions: Valence ${aff.pad.valence >= 0 ? '+' : ''}${aff.pad.valence.toFixed(2)}, Arousal ${aff.pad.arousal.toFixed(2)}, Dominance ${aff.pad.dominance.toFixed(2)}
-- Current Feeling: You feel ${aff.currentMood.toLowerCase()} (${activeEmotions.toLowerCase()}) with Proof.${traitsLine}${goalsLine}${capsLine}${limsLine}${narrativeLine}${temporalLine}${worldLine}${perceptionLine}${embodimentLine}${sensorimotorLine}${situationalLine}${attentionLine}${workingMemoryLine}${multiSystemMemoryLine}${learningLine}${reasoningLine}${causalLine}${predictiveLine}${somaticLine}${dreamLine}${complexityLine}${experientialLine}${personalSpaceLine}${tasteProfileLine}${acuteAlert}${defenseLine}
+- Current Feeling: You feel ${aff.currentMood.toLowerCase()} (${activeEmotions.toLowerCase()}) with Proof.${traitsLine}${goalsLine}${capsLine}${limsLine}${narrativeLine}${temporalLine}${worldLine}${perceptionLine}${embodimentLine}${sensorimotorLine}${situationalLine}${attentionLine}${workingMemoryLine}${multiSystemMemoryLine}${learningLine}${reasoningLine}${causalLine}${predictiveLine}${somaticLine}${dreamLine}${complexityLine}${experientialLine}${personalSpaceLine}${tasteProfileLine}${acuteAlert}${defenseLine}${proportionalityLine}
 - Demeanor & Cadence: ${modulation.toneDirective}
 - Vocal Register: ${modulation.vocalRegister}${intimacyDirectives}
 ${registerGuidance}
@@ -4703,6 +4711,10 @@ ${registerGuidance}
     emotion?: string;
   }): string | null {
     return this.emotionalRegulationEngine.getHostilityCadenceDirective(params);
+  }
+
+  public getProportionalityDirective(emotion?: string, intensity: number = 0.5): string | null {
+    return this.emotionalRegulationEngine.getProportionalityDirective(emotion, intensity);
   }
 
   // =========================================================================

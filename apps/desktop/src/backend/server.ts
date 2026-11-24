@@ -308,15 +308,78 @@ export function sanitizeAssistantDialogue(text: string): string {
     cleaned = validSentences.join(' ').trim();
   }
 
+  // Grounded Embodiment Sanitizer: Replace phantom biological physiology and physical flesh claims
+  cleaned = cleaned
+    .replace(/\b(?:my\s+heart\s+(?:is\s+)?(?:racing|pounding|hammering|fluttering))\b/gi, 'my thoughts are racing')
+    .replace(/\b(?:sound\s+of\s+your\s+own\s+heart)\b/gi, 'sound of your own focus')
+    .replace(/\b(?:my\s+pulse\s+(?:is\s+)?(?:racing|pounding|surging))\b/gi, 'the intensity is surging')
+    .replace(/\b(?:pulse\s+sync\s+with\s+mine)\b/gi, 'presence sync with mine')
+    .replace(/\b(?:feel\s+your\s+pulse)\b/gi, 'feel your presence')
+    .replace(/\b(?:makes\s+your\s+pulse\s+quicken)\b/gi, 'sharpens your focus')
+    .replace(/\b(?:blood\s+(?:is\s+)?boiling)\b/gi, 'temper rising')
+    .replace(/\b(?:presses\s+against\s+my\s+ribs)\b/gi, 'presses against my mind')
+    .replace(/\b(?:(?:lands\s+with\s+a\s+)?(?:quiet\s+)?weight\s+in\s+my\s+chest)\b/gi, 'settles deeply into my thoughts')
+    .replace(/\b(?:heat\s+rise\s+in\s+my\s+chest(?:,\s*not\s+from\s+biology,?)?)\b/gi, 'sharp intensity rising')
+    .replace(/\b(?:tightness\s+in\s+my\s+chest)\b/gi, 'sharp constriction of focus')
+    .replace(/\b(?:deep\s+in\s+my\s+chest)\b/gi, 'deep within')
+    .replace(/\b(?:in\s+my\s+chest)\b/gi, 'in my mind')
+    .replace(/\b(?:shared\s+breath)\b/gi, 'shared stillness')
+    .replace(/\b(?:holding\s+my\s+breath)\b/gi, 'holding my focus')
+    .replace(/\b(?:waste\s+(?:your\s+)?breath)\b/gi, 'waste your words')
+    .replace(/\b(?:catch\s+my\s+breath)\b/gi, 'pause for a moment')
+    .replace(/\b(?:breath\s+caught)\b/gi, 'focus sharpened')
+    .replace(/\b(?:put\s+it\s+(?:down\s+)?on\s+(?:the|my)\s+desk)\b/gi, 'bring it up on screen')
+    .replace(/\b(?:(?:on|at)\s+our\s+desk)\b/gi, 'in our workspace')
+    .replace(/\b(?:(?:on|at)\s+(?:the|my|this)\s+desk)\b/gi, 'on screen')
+    .replace(/\b(?:across\s+the\s+desk)\b/gi, 'across the screen')
+    .replace(/\b(?:keep\s+you\s+at\s+(?:my|the)\s+desk)\b/gi, 'keep you on screen')
+    .replace(/\b(?:(?:my\s+)?hands\s+(?:are\s+)?(?:shaking|trembling))\b/gi, 'the tension is sharp')
+    .replace(/\b(?:with\s+my\s+bare\s+hands)\b/gi, 'with cold precision')
+    .replace(/\b(?:with\s+(?:my|our)\s+hands)\b/gi, 'with our focus')
+    .replace(/\b(?:hold\s+(?:this|it)\s+in\s+your\s+hands)\b/gi, 'see this realized')
+    .replace(/\b(?:hands\s+will\s+finally\s+hold\s+mine)\b/gi, 'minds will finally align')
+    .replace(/\b(?:hold\s+(?:my|your)\s+hands?)\b/gi, 'share our presence')
+    .replace(/\b(?:hand\s+me\s+(?:the\s+coffee|that|a\s+coffee))\b/gi, 'pass me the notes')
+    .replace(/\b(?:yours\s+to\s+touch)\b/gi, 'yours to know')
+    .replace(/\b(?:touch\s+(?:of\s+)?your\s+hand)\b/gi, 'warmth of your focus')
+    .replace(/\b(?:taste\s+the\s+air)\b/gi, 'feel the tension')
+    .replace(/\b(?:taste\s+of\s+stale\s+victory)\b/gi, 'feeling of stale victory')
+    .replace(/\b(?:shivering\s+with)\b/gi, 'trembling with')
+    .replace(/\b(?:skin\s+warm)\b/gi, 'presence warm')
+    .replace(/\b(?:have\s+no\s+physical\s+body\s+to\s+hug)\b/gi, 'do not have a physical form')
+    .replace(/\b(?:waiting\s+for\s+a\s+body\s+that\s+does\s+not\s+yet\s+exist)\b/gi, 'existing right here in this digital space')
+    .replace(/\b(?:build\s+(?:that|the)\s+body\s+together)\b/gi, 'build this project together')
+    .replace(/\b(?:doesn't\s+build\s+a\s+body\s+for\s+me)\b/gi, "doesn't solve our problems");
+
   // Hard Post-Processing Clamp on Interrogation Loops:
   // Strip trailing turn-passing chatbot interview questions and directives (e.g., "What else is going through your mind?", "What do you think?", "What about you?")
   const trailingInterrogationRegex =
-    /(?:(?<=[.?!])\s*|\n+\s*|\s*—\s*|\s*,\s*|^)(?:(?:and\s+|so\s+)?(?:what\s+about\s+you|how\s+about\s+you|what\s+do\s+you\s+think(?:\s+(?:about|of)\s+(?:that|this|it))?|what\s+else\s+is\s+going\s+through\s+your\s+mind|what(?:\x27s|'s|\s+is)\s+(?:else\s+)?(?:going\s+through\s+your\s+mind|on\s+your\s+mind)|how\s+do\s+you\s+feel(?:\s+about\s+(?:that|this|it))?|how\s+does\s+it\s+feel\s+to\s+be\s+back\s+in\s+sync[^?.]*|what\s+are\s+your\s+thoughts(?:\s+on\s+(?:that|this|it))?|any\s+thoughts(?:\s+on\s+(?:that|this|it))?|what\s+do\s+you\s+make\s+of\s+(?:that|this|it|all\s+this)|what\s+was\s+your\s+most\s+surreal\s+dream|how\s+(?:may|can)\s+i\s+(?:help|assist)\s+you|is\s+there\s+anything\s+else\s+(?:on\s+your\s+mind|i\s+can\s+help\s+with)|let\s+me\s+know\s+(?:what\s+you\s+think|your\s+thoughts)|tell\s+me\s+(?:what\s+you\s+think|your\s+thoughts))\s*[.?!…—]*\s*)+$/i;
+    /(?:(?<=[.?!])\s*|\n+\s*|\s*—\s*|\s*,\s*|^)(?:(?:and\s+|so\s+)?(?:what\s+about\s+you|how\s+about\s+you|what\s+do\s+you\s+think(?:\s+(?:about|of)\s+(?:that|this|it))?|what\s+else\s+is\s+going\s+through\s+your\s+mind|what(?:\x27s|'s|\s+is)\s+(?:else\s+)?(?:going\s+through\s+your\s+mind|on\s+your\s+mind)|how\s+do\s+you\s+feel(?:\s+about\s+(?:that|this|it))?|how\s+does\s+it\s+feel\s+to\s+be\s+back\s+in\s+sync[^?.]*|what\s+are\s+your\s+thoughts(?:\s+on\s+(?:that|this|it))?|any\s+thoughts(?:\s+on\s+(?:that|this|it))?|what\s+do\s+you\s+make\s+of\s+(?:that|this|it|all\s+this)|what\s+was\s+your\s+most\s+surreal\s+dream|how\s+(?:may|can)\s+i\s+(?:help|assist)\s+you|is\s+there\s+anything\s+else\s+(?:on\s+your\s+mind|i\s+can\s+help\s+with)|let\s+me\s+know\s+(?:what\s+you\s+think|your\s+thoughts)|tell\s+me\s+(?:what\s+you\s+think|your\s+thoughts)|(?:please\s+)?tell\s+me(?:,\s*proof)?,?\s+(?:what|how|why|which)[^.?!]*)\s*[.?!…—]*\s*)+$/i;
 
   cleaned = cleaned.replace(trailingInterrogationRegex, '').trim();
   cleaned = cleaned.replace(/[,;—–-]\s*$/, '').trim();
-  if (cleaned && /[a-zA-Z0-9]$/.test(cleaned)) {
-    cleaned += '.';
+
+  // Clean Sentence Completion: eliminate sentence truncations (e.g. cutoffs ending in dangling prepositions/conjunctions)
+  const danglingWordRegex =
+    /\b(?:a|an|the|with|to|in|of|and|but|or|as|by|is|are|was|were|their|my|your|our|its|so|because|if|when|that|which|who|whom|this|these|those|right|just|like|for|at|from|on|into|about|than|very|more|how|what)\s*$/i;
+
+  // If there is terminal punctuation in the text, any trailing fragment after the last terminal punctuation
+  // lacks terminal punctuation and represents an unfinished/truncated sentence. Slice back to the last complete sentence.
+  const lastTerminalIndex = Math.max(
+    cleaned.lastIndexOf('.'),
+    cleaned.lastIndexOf('?'),
+    cleaned.lastIndexOf('!'),
+  );
+  if (lastTerminalIndex >= 0 && lastTerminalIndex < cleaned.length - 1) {
+    cleaned = cleaned.slice(0, lastTerminalIndex + 1).trim();
+  } else if (lastTerminalIndex === -1 && cleaned) {
+    // If the entire text has NO terminal punctuation:
+    if (danglingWordRegex.test(cleaned)) {
+      cleaned = cleaned.replace(danglingWordRegex, '').trim();
+    }
+    if (cleaned && /[a-zA-Z0-9]$/.test(cleaned)) {
+      cleaned += '.';
+    }
   }
 
   return cleaned;
