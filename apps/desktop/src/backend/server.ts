@@ -4865,13 +4865,39 @@ Rules:
           }
         } catch {}
 
+        // Genuinely analyze the image with VLM and perception engine
+        let visualDescription = input.prompt
+          ? `Inspected image with prompt: ${input.prompt}`
+          : 'Image attached and recorded.';
+        let objects: any[] = [];
+        const confidence = 1.0;
+
+        try {
+          const vlmRes = await this.inspectImageBase64WithVLM(input.imageBase64, input.prompt);
+          if (vlmRes.status === 'completed' && vlmRes.visualDescription) {
+            visualDescription = vlmRes.visualDescription;
+          }
+        } catch {}
+
+        try {
+          const pRes = this.apeService.perceptionEngine.interpretImage({
+            imageBase64: input.imageBase64,
+            contextHint: input.prompt,
+          });
+          if (pRes.detectedObjects.length > 0) {
+            objects = pRes.detectedObjects.map((o) => ({
+              label: o.label,
+              confidence: o.confidence,
+              category: o.category,
+            }));
+          }
+        } catch {}
+
         this.sendJson(res, 200, {
-          description: input.prompt
-            ? `Inspected image with prompt: ${input.prompt}`
-            : 'Image attached and recorded.',
+          description: visualDescription,
           extractedText,
-          objects: [],
-          confidence: 1.0,
+          objects,
+          confidence,
         });
         return;
       }
@@ -4886,11 +4912,42 @@ Rules:
             mimeType: input.mimeType,
             maxFrames: input.maxFrames,
           });
+
+          // Genuinely interpret the keyframes through MultimodalPerceptionEngine
+          let videoDescription = `Watched video: ${result.durationSeconds.toFixed(1)}s, ${result.framesBase64.length} keyframes extracted.`;
+          try {
+            const videoInterpretation = this.apeService.perceptionEngine.interpretVideo({
+              durationSeconds: result.durationSeconds,
+              keyframesBase64: result.framesBase64,
+              transcript: result.transcript || undefined,
+            });
+            const motionObs = videoInterpretation.interpretation.directObservations.find((o) =>
+              o.includes('temporal visual motion'),
+            );
+            const sceneSummary = videoInterpretation.sceneEvolution[1]?.description;
+            if (sceneSummary) {
+              videoDescription = `${videoDescription} ${sceneSummary}${motionObs ? ` (${motionObs})` : ''}`;
+            }
+          } catch {}
+
+          // If VLM is available and we have frames, query VLM for the key visual content
+          if (result.framesBase64.length > 0) {
+            try {
+              const vlmRes = await this.inspectImageBase64WithVLM(
+                result.framesBase64[0]!,
+                `This is a keyframe from a ${result.durationSeconds.toFixed(1)}s video.${result.transcript ? ` Dialogue: "${result.transcript}".` : ''} Briefly describe what is shown.`,
+              );
+              if (vlmRes.status === 'completed' && vlmRes.visualDescription) {
+                videoDescription = `${vlmRes.visualDescription} (${result.durationSeconds.toFixed(1)}s video, ${result.framesBase64.length} frames analyzed).`;
+              }
+            } catch {}
+          }
+
           this.sendJson(res, 200, {
             durationSeconds: result.durationSeconds,
             framesBase64: result.framesBase64,
             transcript: result.transcript,
-            description: `Watched video: ${result.durationSeconds.toFixed(1)}s, ${result.framesBase64.length} keyframes extracted.`,
+            description: videoDescription,
           });
         } catch (err: any) {
           this.sendJson(res, 500, { error: `Video inspection failed: ${err.message}` });

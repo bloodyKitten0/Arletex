@@ -125,3 +125,8 @@ export * from './communication/whatsAppAdapter.js';
 
 // Creator Directive Authority & Invariant Hierarchy
 export * from './directives/creatorDirectiveService.js';
+
+// Perception & Vision Embodiment Subsystem
+export * from './ape/visionService.js';
+export * from './ape/imageAnalysisUtils.js';
+export * from './ape/acousticDspUtils.js';
