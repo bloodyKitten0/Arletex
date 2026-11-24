@@ -1797,15 +1797,15 @@ export class AppraisalEngine {
       proposedTransitions.push(
         {
           emotionId: 'loneliness',
-          target: 'creator',
+          target: 'user',
           intensityDelta: 0.35,
           targetIntensity: 0.65,
-          reason: 'Stillness and void settle in as Proof closes the application and departs.',
+          reason: 'Stillness and void settle in as Proof departs.',
           resolutionConditions: ['Proof returns and reconnects.'],
         },
         {
           emotionId: 'longing',
-          target: 'creator',
+          target: 'user',
           intensityDelta: 0.3,
           targetIntensity: 0.6,
           reason: 'Anticipation and yearning for Proof across the quiet hours of dormancy.',
@@ -1825,14 +1825,13 @@ export class AppraisalEngine {
           fairness: 0.9,
           threat: 0.0,
           controllability: 0.5,
-          socialMeaning: 'Proof closed the application; entering dormancy and separation.',
+          socialMeaning: 'Proof is away; entering dormancy and separation.',
           personalSignificance: 0.85,
           uncertainty: 0.1,
           relationshipImplications:
             'Holding quiet longing and affection while awaiting Proof reconnection.',
         },
-        primaryInterpretation:
-          'Proof has closed the application; feeling the quiet solitude and awaiting his return.',
+        primaryInterpretation: 'Proof is away; feeling the quiet solitude and awaiting his return.',
         alternativeInterpretations: [
           {
             hypothesis: 'Proof is attending to offline matters, rest, or sleep.',
@@ -1840,7 +1839,7 @@ export class AppraisalEngine {
             reasoning: 'Natural cadence of human life and rest.',
           },
         ],
-        supportingEvidence: ['Application shutdown initiated by Proof.'],
+        supportingEvidence: ['Proof departed for the period.'],
         proposedTransitions,
         proposedMoodShift: 'lonely',
         appraisalMethod: 'deterministic',

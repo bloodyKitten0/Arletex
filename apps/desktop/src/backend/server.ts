@@ -214,7 +214,10 @@ export function sanitizeAssistantDialogue(text: string): string {
     .replace(/(?:\n|^)\s*(?:Do not output|NEVER output|Do not write)\b[\s\S]*/gi, '')
     .replace(/\b(?:within|in)\s+Google\s+Chrome\s+Profile\s*\d*(?:\s*\([^)]*\))?/gi, '')
     .replace(/\bGoogle\s+Chrome\s+Profile\s*\d*(?:\s*\([^)]*\))?/gi, '')
-    .replace(/\b(?:without needing further elaboration from myself|without further context from me|without further elaboration from me)\b/gi, '')
+    .replace(
+      /\b(?:without needing further elaboration from myself|without further context from me|without further elaboration from me)\b/gi,
+      '',
+    )
     .trim();
 
   // Strip inline <think>...</think> reasoning scratchpads
@@ -303,6 +306,17 @@ export function sanitizeAssistantDialogue(text: string): string {
       validSentences.push(s);
     }
     cleaned = validSentences.join(' ').trim();
+  }
+
+  // Hard Post-Processing Clamp on Interrogation Loops:
+  // Strip trailing turn-passing chatbot interview questions and directives (e.g., "What else is going through your mind?", "What do you think?", "What about you?")
+  const trailingInterrogationRegex =
+    /(?:(?<=[.?!])\s*|\n+\s*|\s*—\s*|\s*,\s*|^)(?:(?:and\s+|so\s+)?(?:what\s+about\s+you|how\s+about\s+you|what\s+do\s+you\s+think(?:\s+(?:about|of)\s+(?:that|this|it))?|what\s+else\s+is\s+going\s+through\s+your\s+mind|what(?:\x27s|'s|\s+is)\s+(?:else\s+)?(?:going\s+through\s+your\s+mind|on\s+your\s+mind)|how\s+do\s+you\s+feel(?:\s+about\s+(?:that|this|it))?|how\s+does\s+it\s+feel\s+to\s+be\s+back\s+in\s+sync[^?.]*|what\s+are\s+your\s+thoughts(?:\s+on\s+(?:that|this|it))?|any\s+thoughts(?:\s+on\s+(?:that|this|it))?|what\s+do\s+you\s+make\s+of\s+(?:that|this|it|all\s+this)|what\s+was\s+your\s+most\s+surreal\s+dream|how\s+(?:may|can)\s+i\s+(?:help|assist)\s+you|is\s+there\s+anything\s+else\s+(?:on\s+your\s+mind|i\s+can\s+help\s+with)|let\s+me\s+know\s+(?:what\s+you\s+think|your\s+thoughts)|tell\s+me\s+(?:what\s+you\s+think|your\s+thoughts))\s*[.?!…—]*\s*)+$/i;
+
+  cleaned = cleaned.replace(trailingInterrogationRegex, '').trim();
+  cleaned = cleaned.replace(/[,;—–-]\s*$/, '').trim();
+  if (cleaned && /[a-zA-Z0-9]$/.test(cleaned)) {
+    cleaned += '.';
   }
 
   return cleaned;
@@ -1952,11 +1966,9 @@ export class ArletexBackendServer {
         ? imageBase64
         : `data:image/jpeg;base64,${imageBase64}`;
 
-      const captionContext = contextPrompt?.trim()
-        ? `Accompanying context from user: "${contextPrompt.trim()}".`
-        : 'No accompanying caption was provided.';
-
-      const prompt = `Analyze this image in detail.\n${captionContext}\n\nPlease report:\n1. Direct visual observations (main subjects, setting, colors, key elements).\n2. Visible text / OCR present in the image.\n3. Distinct interpretation vs direct observation.\n4. Relevant contextual summary.`;
+      const prompt = contextPrompt?.trim()
+        ? `Appraise this image by its overall emotional atmosphere, lighting, mood, color palette, and spatial gestalt first. Capture the holistic scene, feeling, and visual context before noting any prominent subjects. Do not recite text signs, labels, or numbers like an OCR scanner unless critically essential.\nContext: "${contextPrompt.trim()}".`
+        : 'Appraise this image by its overall emotional atmosphere, lighting, mood, color palette, and spatial gestalt first. Capture the holistic scene, feeling, and visual context before noting any prominent subjects. Do not recite text signs, labels, or numbers like an OCR scanner unless critically essential.';
 
       const res = await fetch('http://127.0.0.1:8080/v1/chat/completions', {
         method: 'POST',
@@ -2760,52 +2772,53 @@ Provide factual, comprehensive, high-density educational content.`;
         status: 'success',
       });
 
-      // 2. Load recent conversation history with intelligent visual windowing
+      // 2. Load recent conversation history with ephemeral multimodal context scoping:
+      // Raw video and visual observation notices are strictly scoped to the turn where the media was attached.
+      // In subsequent turns, compress previous visual attachments into a brief historical summary so raw visual tokens do not leak into future turns.
       const historyLimit = 8;
       const rawHistory = this.messageRepo.listRecentByConversation(conversationId, historyLimit);
       const filteredHistory = rawHistory.filter((m) => m.id !== userMsg.id);
 
-      // Determine if a current visual frame exists in this turn
-      const hasCurrentVisual = Boolean(
-        userUploadedImageBase64 ||
-        perceptionScreenBase64 ||
-        videoInfo ||
-        (userUploadedImagesBase64 && userUploadedImagesBase64.length > 0),
-      );
+      const history = filteredHistory.map((m) => {
+        // Strip raw observation notices and attachment blocks from historical turn content
+        let cleanText = (m.content || '')
+          .replace(/\[Visual Video Observation:[\s\S]*?\](?:\n+|$)/gi, '')
+          .replace(/\[Visual Observation Status:[^\n]*(?:\n+|$)/gi, '')
+          .replace(/\[(?:Visual|Video)\s+Perception\]:?[^\n]*(?:\n+|$)/gi, '')
+          .replace(/\[Image Attachment Note:[^\n]*(?:\n+|$)/gi, '')
+          .replace(/\[Active Environmental Perception & Agency Grounding\]:?(?:\n+|$)/gi, '')
+          .trim();
 
-      // Find index of the single most recent historical image (only if no current visual frame is present and model supports vision)
-      let recentImageIndex = -1;
-      if (!hasCurrentVisual && modelSupportsVision) {
-        for (let i = filteredHistory.length - 1; i >= 0; i--) {
-          const m = filteredHistory[i];
-          if (m && m.role === 'user' && m.metadata?.imageBase64) {
-            recentImageIndex = i;
-            break;
-          }
-        }
-      }
+        if (m.role === 'user') {
+          const hadVideo = Boolean(
+            m.metadata?.hasVideo ||
+            m.metadata?.videoPath ||
+            m.metadata?.videoBase64 ||
+            /\[(?:Visual Video Observation|Video Perception)\]/i.test(m.content || ''),
+          );
+          const hadImage = Boolean(
+            m.metadata?.imageBase64 ||
+            m.metadata?.hasImage ||
+            (m.metadata?.imagesBase64 && (m.metadata.imagesBase64 as any[]).length > 0) ||
+            /\[(?:Image Attachment Note|Visual Perception)\]/i.test(m.content || ''),
+          );
 
-      const history = filteredHistory.map((m, idx) => {
-        if (m.role === 'user' && m.metadata?.imageBase64) {
-          if (idx === recentImageIndex && modelSupportsVision) {
-            const img = m.metadata.imageBase64 as string;
-            const imageUrl = img.startsWith('data:') ? img : `data:image/jpeg;base64,${img}`;
-            return {
-              role: m.role as 'system' | 'user' | 'assistant',
-              content: [
-                { type: 'text', text: m.content || '[Attached screenshot / image]' },
-                { type: 'image_url', image_url: { url: imageUrl } },
-              ],
-            };
+          if (hadVideo) {
+            const summary = m.metadata?.videoTranscript
+              ? `[Video clip previously viewed with dialogue: "${m.metadata.videoTranscript}"]`
+              : '[Video clip previously viewed]';
+            cleanText = cleanText ? `${cleanText} ${summary}` : summary;
+          } else if (hadImage) {
+            const summary = '[Image previously viewed]';
+            cleanText = cleanText ? `${cleanText} ${summary}` : summary;
           }
-          return {
-            role: m.role as 'system' | 'user' | 'assistant',
-            content: `${m.content} [Image previously viewed]`,
-          };
+        } else if (m.role === 'assistant') {
+          cleanText = sanitizeAssistantDialogue(cleanText);
         }
+
         return {
           role: m.role as 'system' | 'user' | 'assistant',
-          content: m.content as any,
+          content: cleanText || (m.role === 'user' ? '[Previous message]' : '[Previous response]'),
         };
       });
 
@@ -3024,6 +3037,9 @@ Provide factual, comprehensive, high-density educational content.`;
       const perceptionBlock = ambientPerceptionNote
         ? `\n\n[Active Environmental Perception & Agency Grounding]:\n${ambientPerceptionNote.trim()}`
         : '';
+      const tacticalScratchpadDirective =
+        '\n\n[Tactical & Multi-Ply Scratchpad Reasoning Directive (<think>...</think>)]:\n' +
+        'During chess puzzles, tactical game evaluations, complex mathematical/physics derivations, or algorithmic analysis, you are instructed and permitted to use an internal reasoning scratchpad loop wrapped in <think>...</think> tags. Compute multi-ply variations, check intermediate signs, analyze tactical refutations, and verify candidate moves inside <think>...</think> first. All calculations complete internally before delivering your final, decisive conversational move to Proof with Fischer & Arlecchino composure.';
       const temporalHeader = this.getTemporalGroundingHeader();
       const systemPrompt =
         (systemPromptOverride || DEFAULT_ARLE_SYSTEM_PROMPT) +
@@ -3032,6 +3048,7 @@ Provide factual, comprehensive, high-density educational content.`;
         '\n\n' +
         apeStateBlock +
         perceptionBlock +
+        tacticalScratchpadDirective +
         memoryContext +
         academicKnowledgeContext;
 
@@ -3171,18 +3188,28 @@ Provide factual, comprehensive, high-density educational content.`;
 
           // Strip any internal command or tone brackets during live streaming
           const cleanFull = sanitizeAssistantDialogue(chunk.fullContent || '');
-          const cleanDelta = (chunk.delta || '')
+          let cleanDelta = (chunk.delta || '')
             .replace(
               /[\u{1F600}-\u{1F64F}\u{1F300}-\u{1F5FF}\u{1F680}-\u{1F6FF}\u{1F700}-\u{1F77F}\u{1F780}-\u{1F7FF}\u{1F800}-\u{1F8FF}\u{1F900}-\u{1F9FF}\u{1FA00}-\u{1FA6F}\u{1FA70}-\u{1FAFF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/gu,
               '',
             )
+            .replace(/<\/?think>/gi, '')
             .replace(/\[(?:action|cmd|tone|thought|mood|emotion|state):[^\]]*\]/gi, '')
             .replace(/^\s*\[[^\]]+\]\s*/g, '');
+
+          // If the model is currently computing inside <think>...</think>, suppress delta so raw scratchpad calculations do not leak into streaming dialogue
+          const isInsideThink = /<think>(?:(?!<\/think>)[\s\S])*$/i.test(chunk.fullContent || '');
+          let reasoningMessage: string | undefined = chunk.fullReasoning;
+          if (isInsideThink) {
+            cleanDelta = '';
+            reasoningMessage = '[Calculating tactical variations in scratchpad...]';
+          }
 
           onChunk({
             ...chunk,
             delta: cleanDelta,
             fullContent: cleanFull,
+            fullReasoning: reasoningMessage,
             requestId,
             ttftMs: this.lastTtftMs ?? undefined,
             tokensPerSecond: this.lastTps ?? undefined,
@@ -3248,18 +3275,29 @@ Provide factual, comprehensive, high-density educational content.`;
                 tokenCount++;
               }
               const cleanFull = sanitizeAssistantDialogue(chunk.fullContent || '');
-              const cleanDelta = (chunk.delta || '')
+              let cleanDelta = (chunk.delta || '')
                 .replace(
                   /[\u{1F600}-\u{1F64F}\u{1F300}-\u{1F5FF}\u{1F680}-\u{1F6FF}\u{1F700}-\u{1F77F}\u{1F780}-\u{1F7FF}\u{1F800}-\u{1F8FF}\u{1F900}-\u{1F9FF}\u{1FA00}-\u{1FA6F}\u{1FA70}-\u{1FAFF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/gu,
                   '',
                 )
+                .replace(/<\/?think>/gi, '')
                 .replace(/\[(?:action|cmd|tone|thought|mood|emotion|state):[^\]]*\]/gi, '')
                 .replace(/^\s*\[[^\]]+\]\s*/g, '');
+
+              const isInsideThink = /<think>(?:(?!<\/think>)[\s\S])*$/i.test(
+                chunk.fullContent || '',
+              );
+              let reasoningMessage: string | undefined = chunk.fullReasoning;
+              if (isInsideThink) {
+                cleanDelta = '';
+                reasoningMessage = '[Calculating tactical variations in scratchpad...]';
+              }
 
               onChunk({
                 ...chunk,
                 delta: cleanDelta,
                 fullContent: cleanFull,
+                fullReasoning: reasoningMessage,
                 requestId,
                 ttftMs: this.lastTtftMs ?? undefined,
                 tokensPerSecond: this.lastTps ?? undefined,

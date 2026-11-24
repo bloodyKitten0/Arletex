@@ -19,11 +19,7 @@ import {
 } from '@arletex/contracts';
 import { IPerceptionRepository, IWorldRepository } from './interfaces.js';
 import { ILogger, rootLogger } from '../logger.js';
-import {
-  analyzeVisualBuffer,
-  calculateFrameMotion,
-  VisualMetrics,
-} from './imageAnalysisUtils.js';
+import { analyzeVisualBuffer, calculateFrameMotion, VisualMetrics } from './imageAnalysisUtils.js';
 import { analyzeAudioBuffer } from './acousticDspUtils.js';
 
 export interface MultimodalPerceptionEngineOptions {
@@ -47,7 +43,8 @@ export class MultimodalPerceptionEngine {
     this.perceptionRepo = perceptionRepo;
     this.worldRepo = worldRepo;
     this.logger = logger;
-    this.vlmEndpoint = options?.vlmEndpoint || process.env['LLAMA_SERVER_URL'] || 'http://127.0.0.1:8080';
+    this.vlmEndpoint =
+      options?.vlmEndpoint || process.env['LLAMA_SERVER_URL'] || 'http://127.0.0.1:8080';
     this.specialistUrl =
       options?.specialistUrl || process.env['ARLETEX_SPECIALISTS_URL'] || 'http://127.0.0.1:39282';
   }
@@ -103,16 +100,26 @@ export class MultimodalPerceptionEngine {
     width = width || 1920;
     height = height || 1080;
 
-    let format = visualMetrics?.format || (input.mimeType ? input.mimeType.replace('image/', '') : 'unspecified');
+    let format =
+      visualMetrics?.format ||
+      (input.mimeType ? input.mimeType.replace('image/', '') : 'unspecified');
     let brightness = visualMetrics ? visualMetrics.brightness : 0.5;
 
     // Determine dominant colors from actual pixel quantization or theme baseline
     let dominantColors: string[];
     if (visualMetrics && visualMetrics.dominantColors.length > 0) {
       dominantColors = visualMetrics.dominantColors;
-    } else if (context.includes('code') || context.includes('terminal') || context.includes('editor')) {
+    } else if (
+      context.includes('code') ||
+      context.includes('terminal') ||
+      context.includes('editor')
+    ) {
       dominantColors = ['#181825', '#313244', '#a6e3a1', '#89dceb'];
-    } else if (context.includes('web') || context.includes('browser') || context.includes('chrome')) {
+    } else if (
+      context.includes('web') ||
+      context.includes('browser') ||
+      context.includes('chrome')
+    ) {
       dominantColors = ['#ffffff', '#f2f4f8', '#1a73e8'];
     } else {
       dominantColors = ['#1e1e2e', '#89b4fa', '#cdd6f4'];
@@ -138,7 +145,11 @@ export class MultimodalPerceptionEngine {
         confidence: 0.91,
         attributes: { shell: 'bash' },
       });
-    } else if (context.includes('web') || context.includes('browser') || context.includes('chrome')) {
+    } else if (
+      context.includes('web') ||
+      context.includes('browser') ||
+      context.includes('chrome')
+    ) {
       sceneType = 'web_browser_canvas';
       detectedObjects.push({
         id: crypto.randomUUID(),
@@ -219,7 +230,9 @@ export class MultimodalPerceptionEngine {
       `Measured visual brightness: ${(brightness * 100).toFixed(1)}% (Format: ${format.toUpperCase()})`,
     ];
     if (imageBuf) {
-      directObservations.push(`Physical image payload verified (${(imageBuf.length / 1024).toFixed(1)} KB)`);
+      directObservations.push(
+        `Physical image payload verified (${(imageBuf.length / 1024).toFixed(1)} KB)`,
+      );
     }
 
     const interpretation: PerceptualInterpretation = {
@@ -233,7 +246,10 @@ export class MultimodalPerceptionEngine {
                 ? 'User is inspecting or interacting with web-based documentation or web application.'
                 : 'Visual presentation contains structured image content with identifiable pixel distribution.',
           confidence: 0.88,
-          basedOnObservations: [`Image resolution verified: ${width}x${height}px`, `Dominant visual color palette: ${dominantColors.join(', ')}`],
+          basedOnObservations: [
+            `Image resolution verified: ${width}x${height}px`,
+            `Dominant visual color palette: ${dominantColors.join(', ')}`,
+          ],
         },
       ],
       assumptions: [
@@ -282,8 +298,8 @@ export class MultimodalPerceptionEngine {
       const dataUrl = `data:${mime};base64,${imageBuf.toString('base64')}`;
 
       const prompt = input.contextHint?.trim()
-        ? `Context: "${input.contextHint}". What is directly observed in this image? List key objects, visible text, setting, and dominant subjects.`
-        : 'Describe the key subjects, objects, setting, and any visible text in this image directly.';
+        ? `Context: "${input.contextHint}". Appraise this image by its overall emotional atmosphere, lighting, mood, color palette, and spatial gestalt first. Capture the holistic scene, feeling, and visual context before noting any prominent subjects. Do not recite text signs, labels, or numbers like an OCR scanner unless critically essential.`
+        : 'Appraise this image by its overall emotional atmosphere, lighting, mood, color palette, and spatial gestalt first. Capture the holistic scene, feeling, and visual context before noting any prominent subjects. Do not recite text signs, labels, or numbers like an OCR scanner unless critically essential.';
 
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 12000);
@@ -419,7 +435,9 @@ export class MultimodalPerceptionEngine {
         : 'No verbal speech detected in audio segment',
     ];
     if (isPhysicalDsp && audioBuf) {
-      directObservations.push(`Physical audio payload verified (${(audioBuf.length / 1024).toFixed(1)} KB) via FFT DSP`);
+      directObservations.push(
+        `Physical audio payload verified (${(audioBuf.length / 1024).toFixed(1)} KB) via FFT DSP`,
+      );
     }
 
     const interpretation: PerceptualInterpretation = {
@@ -644,10 +662,14 @@ export class MultimodalPerceptionEngine {
       // Analyze opening and final keyframes with local VLM
       const firstFrame = keyframes[0]!;
       const lastFrame = keyframes[keyframes.length - 1]!;
-      const firstDataUrl = firstFrame.startsWith('data:') ? firstFrame : `data:image/jpeg;base64,${firstFrame}`;
-      const lastDataUrl = lastFrame.startsWith('data:') ? lastFrame : `data:image/jpeg;base64,${lastFrame}`;
+      const firstDataUrl = firstFrame.startsWith('data:')
+        ? firstFrame
+        : `data:image/jpeg;base64,${firstFrame}`;
+      const lastDataUrl = lastFrame.startsWith('data:')
+        ? lastFrame
+        : `data:image/jpeg;base64,${lastFrame}`;
 
-      const prompt = `These are sequential keyframes from a video clip.${baseResult.synchronizedTranscript ? ` Spoken audio transcript: "${baseResult.synchronizedTranscript}".` : ''} Describe the scene and what changes take place from start to finish. Do not mention durations, frame indices, or technical parameters.`;
+      const prompt = `These are sequential keyframes from a video clip.${baseResult.synchronizedTranscript ? ` Spoken audio transcript: "${baseResult.synchronizedTranscript}".` : ''} Appraise the emotional atmosphere, lighting, mood, and spatial gestalt of the scene and what changes take place from start to finish. Focus on the overarching visual progression and ambience rather than reciting minute text signs, digits, or technical parameters.`;
 
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 12000);
@@ -683,7 +705,9 @@ export class MultimodalPerceptionEngine {
         const vlmContent = data.choices?.[0]?.message?.content?.trim();
         if (vlmContent) {
           baseResult.sceneEvolution[0]!.description = `Initial frame: ${vlmContent}`;
-          baseResult.interpretation.directObservations.push(`VLM Video Keyframe Summary: ${vlmContent}`);
+          baseResult.interpretation.directObservations.push(
+            `VLM Video Keyframe Summary: ${vlmContent}`,
+          );
         }
       }
     } catch (err: any) {
