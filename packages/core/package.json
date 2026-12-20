@@ -18,7 +18,7 @@
   },
   "dependencies": {
     "@arletex/contracts": "workspace:*",
-    "playwright-core": "^1.65.1",
+    "playwright-core": "^1.66.0",
     "zod": "^3.24.2"
   },
   "devDependencies": {
