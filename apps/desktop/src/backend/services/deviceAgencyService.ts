@@ -385,11 +385,9 @@ export class DeviceAgencyService {
             const code = keyCodeMap[String(input.key).toLowerCase()];
             if (code) {
               try {
-                await execFilePromise(
-                  '/usr/bin/ydotool',
-                  ['key', `${code}:1`, `${code}:0`],
-                  { env: ydotoolEnv },
-                );
+                await execFilePromise('/usr/bin/ydotool', ['key', `${code}:1`, `${code}:0`], {
+                  env: ydotoolEnv,
+                });
                 return {
                   success: true,
                   exitCode: 0,
@@ -484,7 +482,8 @@ export class DeviceAgencyService {
         (Boolean(existingTab) ||
           this.lastOpenedUrl === url ||
           (isSpotify &&
-            (this.lastOpenedUrl?.includes('spotify.com') && now - this.lastOpenedTime < 300000)) ||
+            this.lastOpenedUrl?.includes('spotify.com') &&
+            now - this.lastOpenedTime < 300000) ||
           (url.includes('youtube.com/watch') && this.lastOpenedUrl?.includes('youtube.com/watch')));
 
       if (isDuplicate) {

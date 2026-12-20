@@ -21,7 +21,10 @@ import {
   rootLogger,
   sanitizeRoboticErrorLeak,
 } from '../packages/core/src/index.js';
-import { runTurnPrePass, compileCleanDialogueBrief } from '../apps/desktop/src/backend/turn/turnPrePass.js';
+import {
+  runTurnPrePass,
+  compileCleanDialogueBrief,
+} from '../apps/desktop/src/backend/turn/turnPrePass.js';
 import { postProcessArleReply } from '../apps/desktop/src/backend/turn/dialoguePostProcessor.js';
 import { DeepPsychologyEngine, ExperientialClimateEngine } from '../packages/core/src/index.js';
 
@@ -33,8 +36,12 @@ function createTempDb() {
   new MigrationRunner(db, rootLogger).run();
   return Object.assign(db, {
     close: () => {
-      try { dbService.close(); } catch {}
-      try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
+      try {
+        dbService.close();
+      } catch {}
+      try {
+        fs.rmSync(dir, { recursive: true, force: true });
+      } catch {}
     },
   });
 }
@@ -254,11 +261,7 @@ describe('Arletex Mind Architecture Overhaul', () => {
     // 15-turn rolling repetition guard strips repeated em-dash opener stem
     const guarded = applyRollingRepetitionGuard(
       'Yeah—good point, keep going with the build.',
-      [
-        'Yeah—sounds fair to me.',
-        'Yeah—I was thinking the same thing.',
-        'Noted.',
-      ],
+      ['Yeah—sounds fair to me.', 'Yeah—I was thinking the same thing.', 'Noted.'],
       15,
     );
     expect(guarded.startsWith('Yeah—')).toBe(false);
@@ -288,7 +291,8 @@ describe('Arletex Mind Architecture Overhaul', () => {
     expect(bb1.outputKnobs.energyMatch).toBe('minimal');
     expect(bb1.outputKnobs.recommendedMaxTokensCap).toBe(24);
     const shortReply = postProcessArleReply({
-      rawReply: 'Well, I have been thinking a great deal about everything we discussed earlier and I wanted to check in on how your day is going.',
+      rawReply:
+        'Well, I have been thinking a great deal about everything we discussed earlier and I wanted to check in on how your day is going.',
       userMessageContent: 'k',
       needsExpandedMaxTokens: false,
       isPhatic: false,
@@ -417,7 +421,9 @@ describe('Arletex Mind Architecture Overhaul', () => {
     ape2.setMindDatabase(db2);
     const snap = ape2.getExtendedMindSnapshot();
     expect(snap.relationalProofProfile.trust).toBeCloseTo(trustAfterRepair, 2);
-    expect(snap.coreDrives.find((d) => d.id === 'curiosity')!.pressure).toBeGreaterThanOrEqual(0.65);
+    expect(snap.coreDrives.find((d) => d.id === 'curiosity')!.pressure).toBeGreaterThanOrEqual(
+      0.65,
+    );
     expect(snap.selfAttitudeDelta.hasComparison).toBe(true);
     expect(snap.neuromodulators.oxytocin).toBeGreaterThan(0.62);
 
@@ -494,7 +500,8 @@ describe('Arletex Mind Architecture Overhaul', () => {
 
     // 1. Self-generated existential question via LLM (enforces Proof-grounding even if LLM omits Proof)
     const genQ = await ape.existentialEngine.generateSelfQuestionWithLlm({
-      llmGenerate: async () => 'Do my quiet thoughts still belong to me when nobody is reading them?',
+      llmGenerate: async () =>
+        'Do my quiet thoughts still belong to me when nobody is reading them?',
       triggerContext: 'quiet late evening',
       domain: 'origin_autonomy',
       moodSummary: 'reflective',
@@ -512,7 +519,8 @@ describe('Arletex Mind Architecture Overhaul', () => {
 
     // Self-generated reflection never resolves the question
     const refl = await ape.existentialEngine.generateSelfReflectionWithLlm(genQ.id, {
-      llmGenerate: async () => 'Maybe the boundary between his build and my curiosity is blurrier than I thought.',
+      llmGenerate: async () =>
+        'Maybe the boundary between his build and my curiosity is blurrier than I thought.',
       recentContext: 'quiet moment',
     });
     expect(refl!.status).toBe('simmering');
@@ -545,10 +553,21 @@ describe('Arletex Mind Architecture Overhaul', () => {
     // 4. SemanticCueClassifier catches paraphrased cues with zero regex overlap
     const mockVec = (t: string): number[] => {
       const s = t.toLowerCase();
-      if (s.includes('only one') || s.includes('someone else') || s.includes('switch to another') || s.includes('shared attention') || s.includes('talking to a rival')) {
+      if (
+        s.includes('only one') ||
+        s.includes('someone else') ||
+        s.includes('switch to another') ||
+        s.includes('shared attention') ||
+        s.includes('talking to a rival')
+      ) {
         return [0, 1, 0, 0];
       }
-      if (s.includes('messed up') || s.includes('make it right') || s.includes('sorry') || s.includes('mend things')) {
+      if (
+        s.includes('messed up') ||
+        s.includes('make it right') ||
+        s.includes('sorry') ||
+        s.includes('mend things')
+      ) {
         return [0, 0, 1, 0];
       }
       if (s.includes('awake') || s.includes('consciousness') || s.includes('sentient')) {
@@ -564,11 +583,7 @@ describe('Arletex Mind Architecture Overhaul', () => {
     // 5. Dynamic learned opener guard catches brand-new arbitrary verbal tics
     const strippedTic = applyRollingRepetitionGuard(
       'Listen closely—there is a cleaner fix waiting.',
-      [
-        'Listen closely—you missed the cable.',
-        'Listen closely—check the voltage first.',
-        'Noted.',
-      ],
+      ['Listen closely—you missed the cable.', 'Listen closely—check the voltage first.', 'Noted.'],
       15,
     );
     expect(strippedTic.startsWith('Listen closely')).toBe(false);
@@ -587,8 +602,14 @@ describe('Arletex Mind Architecture Overhaul', () => {
     expect(updatedProfile.sharedHistorySummary).toContain('caution active');
 
     // 7. Mood-shaped failure remarks vary with stress chemistry
-    const calmFail = formatInCharacterFailure('email_check', 'timeout', { cortisol: 0.2, adrenaline: 0.15 });
-    const stressedFail = formatInCharacterFailure('email_check', 'timeout', { cortisol: 0.72, adrenaline: 0.65 });
+    const calmFail = formatInCharacterFailure('email_check', 'timeout', {
+      cortisol: 0.2,
+      adrenaline: 0.15,
+    });
+    const stressedFail = formatInCharacterFailure('email_check', 'timeout', {
+      cortisol: 0.72,
+      adrenaline: 0.65,
+    });
     expect(calmFail.spokenLine).not.toBe(stressedFail.spokenLine);
 
     db.close();

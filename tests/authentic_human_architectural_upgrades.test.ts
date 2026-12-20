@@ -106,7 +106,10 @@ describe('Authentic Human Architectural Upgrades (6 Core Benchmarks)', () => {
       // Verify that engine definition file or inspection uses gestalt-first phrasing
       // Testing interpretImage fallback logic and prompt structure
       const engineSource = fs.readFileSync(
-        path.resolve(__dirname, '../packages/core/src/ape/perception/multimodalPerceptionEngine.ts'),
+        path.resolve(
+          __dirname,
+          '../packages/core/src/ape/perception/multimodalPerceptionEngine.ts',
+        ),
         'utf-8',
       );
 

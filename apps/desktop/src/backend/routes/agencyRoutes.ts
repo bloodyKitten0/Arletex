@@ -342,9 +342,7 @@ export async function handleAgencyRoutes(ctx: RouteContext): Promise<boolean> {
   }
 
   if (url.pathname === '/api/audit' && method === 'GET') {
-    const limit = url.searchParams.get('limit')
-      ? parseInt(url.searchParams.get('limit')!, 10)
-      : 50;
+    const limit = url.searchParams.get('limit') ? parseInt(url.searchParams.get('limit')!, 10) : 50;
     const events = server.auditRepo.list(limit);
     sendJson(res, 200, { events });
     return true;
@@ -366,9 +364,7 @@ export async function handleAgencyRoutes(ctx: RouteContext): Promise<boolean> {
   // Inner Stream (Continuous Background Consciousness)
   // ==========================================
   if (url.pathname === '/api/ape/inner-stream' && method === 'GET') {
-    const limit = url.searchParams.get('limit')
-      ? parseInt(url.searchParams.get('limit')!, 10)
-      : 10;
+    const limit = url.searchParams.get('limit') ? parseInt(url.searchParams.get('limit')!, 10) : 10;
     const entries = server.innerStreamEngine.getRecentThoughts(limit);
     const summary = server.innerStreamEngine.buildAbsenceBridgeSummary(undefined, 3);
     sendJson(res, 200, { entries, summary });
@@ -386,7 +382,12 @@ export async function handleAgencyRoutes(ctx: RouteContext): Promise<boolean> {
 
   if (url.pathname === '/api/ape/inner-stream/thought' && method === 'POST') {
     const body = ((await readJsonBody(req).catch(() => ({}))) || {}) as {
-      kind?: 'state_tick' | 'inner_thought' | 'existential_drift' | 'project_note' | 'ambient_observation';
+      kind?:
+        | 'state_tick'
+        | 'inner_thought'
+        | 'existential_drift'
+        | 'project_note'
+        | 'ambient_observation';
       content?: string;
       mood?: string;
       dominantDrive?: string;
@@ -512,9 +513,7 @@ export async function handleAgencyRoutes(ctx: RouteContext): Promise<boolean> {
   }
 
   if (url.pathname === '/api/sleep/history' && method === 'GET') {
-    const limit = url.searchParams.get('limit')
-      ? parseInt(url.searchParams.get('limit')!, 10)
-      : 10;
+    const limit = url.searchParams.get('limit') ? parseInt(url.searchParams.get('limit')!, 10) : 10;
     const runs = server.sleepConsolidationService.listRuns(limit);
     const shouldRunNightly = server.sleepConsolidationService.shouldRunNightly();
     sendJson(res, 200, { runs, shouldRunNightly });

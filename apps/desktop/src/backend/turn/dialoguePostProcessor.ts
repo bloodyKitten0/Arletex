@@ -101,7 +101,10 @@ export function postProcessArleReply(input: PostProcessReplyInput): string {
       reply =
         firstWords.length <= 8
           ? firstSentence
-          : firstWords.slice(0, 6).join(' ').replace(/[,;—–-]+$/, '') + '.';
+          : firstWords
+              .slice(0, 6)
+              .join(' ')
+              .replace(/[,;—–-]+$/, '') + '.';
     }
   }
   reply = ensureIdentityAnswer(reply, input.userMessageContent || '', input.knownUserName);

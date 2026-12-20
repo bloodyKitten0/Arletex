@@ -88,7 +88,8 @@ export function runTurnPrePass(input: TurnPrePassInput): TurnPrePassResult {
   } = input;
 
   // Blend semantic embedding detections with lexical fallbacks so paraphrased cues always land
-  const effExistentialThreat = isExistentialThreat || Boolean(semanticCues?.active.existentialThreat);
+  const effExistentialThreat =
+    isExistentialThreat || Boolean(semanticCues?.active.existentialThreat);
   const effHostileTurn = isHostileTurn || Boolean(semanticCues?.active.hostility);
   const effSincereRepair = isSincereRepairTurn || Boolean(semanticCues?.active.sincereRepair);
   const effWarmTurn = isWarmTurn || Boolean(semanticCues?.active.warmth);
@@ -200,7 +201,8 @@ export function runTurnPrePass(input: TurnPrePassInput): TurnPrePassResult {
   });
 
   // 6. Capture any promise from Proof (lexical or semantic) & linger friction/existential threads in Open-Loop Agenda
-  const capturedPromise = apeService.openLoopEngine.capturePromiseFromUserMessage(userMessageContent);
+  const capturedPromise =
+    apeService.openLoopEngine.capturePromiseFromUserMessage(userMessageContent);
   if (!capturedPromise && semanticCues?.active.userPromise) {
     apeService.openLoopEngine.addOrReinforceLoop({
       kind: 'user_promise',
@@ -393,9 +395,9 @@ export function runTurnPrePass(input: TurnPrePassInput): TurnPrePassResult {
   });
 
   // 12. Strict Reality Block (compact verified ground truth)
-  const memTags = topMemories.slice(0, 2).map((m) =>
-    tagMemoryClaim(String(m.content || '').slice(0, 80), 0.72, m.createdAt),
-  );
+  const memTags = topMemories
+    .slice(0, 2)
+    .map((m) => tagMemoryClaim(String(m.content || '').slice(0, 80), 0.72, m.createdAt));
   if (isLongSilenceReturn) {
     memTags.unshift(
       tagObservationClaim(`Silent for ${Math.round(elapsedHoursExact)}h before this message`, 0.99),
@@ -419,7 +421,7 @@ export function runTurnPrePass(input: TurnPrePassInput): TurnPrePassResult {
 
   const targetLengthCue =
     energyMatch === 'minimal'
-      ? 'Match Proof\'s low energy: reply in 1–5 words max. Zero paragraphs or filler.'
+      ? "Match Proof's low energy: reply in 1–5 words max. Zero paragraphs or filler."
       : energyMatch === 'expanded'
         ? 'Give a clear, thorough answer starting directly with the concrete point.'
         : engagement.mode === 'brief_and_pivot'

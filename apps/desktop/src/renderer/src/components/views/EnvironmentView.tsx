@@ -684,7 +684,7 @@ export const EnvironmentView: React.FC = () => {
                 label="Unified RAM Allocation"
                 value={
                   telemetry?.memory?.totalBytes
-                    ? `${(telemetry.memory.usedBytes / (1024 ** 3)).toFixed(1)} GB / ${(telemetry.memory.totalBytes / (1024 ** 3)).toFixed(1)} GB`
+                    ? `${(telemetry.memory.usedBytes / 1024 ** 3).toFixed(1)} GB / ${(telemetry.memory.totalBytes / 1024 ** 3).toFixed(1)} GB`
                     : telemetry?.ramUsedMb
                       ? `${(telemetry.ramUsedMb / 1024).toFixed(1)} GB / ${(telemetry.ramTotalMb / 1024).toFixed(1)} GB`
                       : 'Unavailable'
@@ -705,7 +705,8 @@ export const EnvironmentView: React.FC = () => {
                 }
                 subtext={telemetry?.cpu?.model || 'Host Processor'}
                 provenance={
-                  telemetry?.cpu?.usagePercent !== undefined || telemetry?.cpuUsagePercent !== undefined
+                  telemetry?.cpu?.usagePercent !== undefined ||
+                  telemetry?.cpuUsagePercent !== undefined
                     ? 'measured'
                     : 'unavailable'
                 }
@@ -796,9 +797,13 @@ export const EnvironmentView: React.FC = () => {
                   }}
                 >
                   PAD Coordinates: V:{' '}
-                  {(apeState?.pad?.valence ?? apeState?.padCoordinates?.pleasure)?.toFixed(2) ?? '—'} |
-                  A: {(apeState?.pad?.arousal ?? apeState?.padCoordinates?.arousal)?.toFixed(2) ?? '—'} | D:{' '}
-                  {(apeState?.pad?.dominance ?? apeState?.padCoordinates?.dominance)?.toFixed(2) ?? '—'}
+                  {(apeState?.pad?.valence ?? apeState?.padCoordinates?.pleasure)?.toFixed(2) ??
+                    '—'}{' '}
+                  | A:{' '}
+                  {(apeState?.pad?.arousal ?? apeState?.padCoordinates?.arousal)?.toFixed(2) ?? '—'}{' '}
+                  | D:{' '}
+                  {(apeState?.pad?.dominance ?? apeState?.padCoordinates?.dominance)?.toFixed(2) ??
+                    '—'}
                 </div>
                 <div
                   style={{

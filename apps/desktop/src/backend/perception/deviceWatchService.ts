@@ -33,7 +33,8 @@ const DESTRUCTIVE_COMMS = new Set([
   'pkill',
   'killall',
 ]);
-const ARLE_TARGET_RE = /\b(?:arletex\.sqlite|arle-9b|arle\.sqlite|arle-specialists|llama-server)\b/i;
+const ARLE_TARGET_RE =
+  /\b(?:arletex\.sqlite|arle-9b|arle\.sqlite|arle-specialists|llama-server)\b/i;
 const DESTRUCTIVE_SQLITE_RE = /\b(?:delete\s+from|drop\s+table|truncate)\b/i;
 
 const APP_LABELS: Record<string, string> = {

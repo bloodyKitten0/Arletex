@@ -47,7 +47,8 @@ export interface BeliefSignal {
 }
 
 export interface TraitEvidenceSignal {
-  traitId: 'intellectual_depth' | 'assertive_devotion' | 'competitiveness' | 'independence' | 'composure';
+  traitId:
+    'intellectual_depth' | 'assertive_devotion' | 'competitiveness' | 'independence' | 'composure';
   isSupporting: boolean;
   explanation: string;
   impact: number;
@@ -149,10 +150,7 @@ function clamp(v: number, min: number, max: number): number {
 function cleanSubjectPhrase(raw: string): string {
   const cleaned = raw
     .replace(/^[\s"'`.,;:!?-]+|[\s"'`.,;:!?-]+$/g, '')
-    .replace(
-      /^(?:whereas|while|although|though|because|however|but|and|or|so|yet)\s+/i,
-      '',
-    )
+    .replace(/^(?:whereas|while|although|though|because|however|but|and|or|so|yet)\s+/i, '')
     .replace(/^(?:working\s+in|using|trying|switch(?:ed|ing)\s+to|stick(?:ing)?\s+with)\s+/i, '')
     .replace(/^(?:the|a|an|my|your|our|some|any|that|this)\s+/i, '')
     .replace(/\s+/g, ' ')
@@ -166,13 +164,17 @@ function cleanSubjectPhrase(raw: string): string {
 
 function inferCategory(text: string): AestheticCategory {
   const low = text.toLowerCase();
-  if (/\b(?:song|music|album|track|genre|synth|jazz|pop|rock|ambient|lo-?fi|playlist)\b/.test(low)) {
+  if (
+    /\b(?:song|music|album|track|genre|synth|jazz|pop|rock|ambient|lo-?fi|playlist)\b/.test(low)
+  ) {
     return 'music';
   }
   if (/\b(?:book|novel|story|fiction|poem|essay|author|read|reading)\b/.test(low)) {
     return 'literature';
   }
-  if (/\b(?:art|painting|design|ui|theme|color|aesthetic|visual|sculpture|typography)\b/.test(low)) {
+  if (
+    /\b(?:art|painting|design|ui|theme|color|aesthetic|visual|sculpture|typography)\b/.test(low)
+  ) {
     return 'visual_art';
   }
   if (/\b(?:chess|puzzle|paradox|game|strategy|debate|philosophy|riddle)\b/.test(low)) {
@@ -210,7 +212,10 @@ export class ExperienceDevelopmentPipeline {
     for (const m of text.matchAll(beliefRe)) {
       const prop = (m[1] || '').trim().replace(/\s+/g, ' ');
       if (prop.length < 8) continue;
-      const words = prop.toLowerCase().split(/\W+/).filter((w) => w.length >= 4 && !STOP_NOUNS.has(w));
+      const words = prop
+        .toLowerCase()
+        .split(/\W+/)
+        .filter((w) => w.length >= 4 && !STOP_NOUNS.has(w));
       const topic = words.slice(0, 3).join('_') || 'general_experience';
       if (seen.has(topic)) continue;
       seen.add(topic);
@@ -380,14 +385,18 @@ export class ExperienceDevelopmentPipeline {
     const explicitPosRe =
       /\b(?:i|we)\s+(?:really\s+|genuinely\s+)?(?:love|enjoy|prefer|like)\s+([a-z0-9][a-z0-9\s-]{2,30}?)(?:\s+because\s+([^.?!]+))?(?:[.,;!?]|$)/gi;
     for (const m of text.matchAll(explicitPosRe)) {
-      const reason = m[2] ? `Explicit positive evaluation: ${m[2].trim()}` : `Explicit positive preference`;
+      const reason = m[2]
+        ? `Explicit positive evaluation: ${m[2].trim()}`
+        : `Explicit positive preference`;
       addSignal(m[1]!, 1, reason, m[2] ? 0.72 : 0.48);
     }
 
     const explicitNegRe =
       /\b(?:i|we)\s+(?:really\s+|genuinely\s+)?(?:hate|dislike|can't\s+stand|avoid)\s+([a-z0-9][a-z0-9\s-]{2,30}?)(?:\s+because\s+([^.?!]+))?(?:[.,;!?]|$)/gi;
     for (const m of text.matchAll(explicitNegRe)) {
-      const reason = m[2] ? `Explicit negative evaluation: ${m[2].trim()}` : `Explicit negative preference`;
+      const reason = m[2]
+        ? `Explicit negative evaluation: ${m[2].trim()}`
+        : `Explicit negative preference`;
       addSignal(m[1]!, -1, reason, m[2] ? 0.72 : 0.48);
     }
 
@@ -538,7 +547,10 @@ export class ExperienceDevelopmentPipeline {
         });
       } else {
         // New emergent preference starts moderately (not 0.99), requiring repeated experiences to solidify
-        const baseAffinity = sig.polarity === 1 ? clamp(0.58 + rawStep * 0.5, 0.55, 0.72) : clamp(0.42 - rawStep * 0.5, 0.25, 0.45);
+        const baseAffinity =
+          sig.polarity === 1
+            ? clamp(0.58 + rawStep * 0.5, 0.55, 0.72)
+            : clamp(0.42 - rawStep * 0.5, 0.25, 0.45);
         const prefId = `pref_dev_${crypto.randomUUID().slice(0, 12)}`;
         const tags = Array.from(
           new Set(
@@ -634,7 +646,15 @@ export class ExperienceDevelopmentPipeline {
         [bs.causalReason],
         'experience',
       );
-      this.recordDimensionTrail('belief', bs.topic, 'prior', `${bs.proposition} (${conf.toFixed(2)})`, bs.causalReason, beliefSig, nowIso);
+      this.recordDimensionTrail(
+        'belief',
+        bs.topic,
+        'prior',
+        `${bs.proposition} (${conf.toFixed(2)})`,
+        bs.causalReason,
+        beliefSig,
+        nowIso,
+      );
       updatedBeliefs.push({
         topic: bs.topic,
         content: bs.proposition,
@@ -650,7 +670,10 @@ export class ExperienceDevelopmentPipeline {
           pref.newAffinity >= 0.5
             ? `${pref.item} tends to work better in practice`
             : `${pref.item} tends to create friction in practice`;
-        const beliefTopic = `experience_${pref.item.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}`;
+        const beliefTopic = `experience_${pref.item
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '_')
+          .replace(/^_|_$/g, '')}`;
         const conf = clamp(0.55 + Math.abs(pref.newAffinity - 0.5) * 0.5, 0.55, 0.82);
         this.addOrUpdateBelief?.(
           beliefTopic,
@@ -659,7 +682,15 @@ export class ExperienceDevelopmentPipeline {
           [pref.reasoning],
           'experience',
         );
-        this.recordDimensionTrail('belief', beliefTopic, 'none', `${stanceText} (${conf.toFixed(2)})`, pref.reasoning, pref.significanceScore, nowIso);
+        this.recordDimensionTrail(
+          'belief',
+          beliefTopic,
+          'none',
+          `${stanceText} (${conf.toFixed(2)})`,
+          pref.reasoning,
+          pref.significanceScore,
+          nowIso,
+        );
         updatedBeliefs.push({
           topic: beliefTopic,
           content: stanceText,
@@ -887,9 +918,17 @@ export class ExperienceDevelopmentPipeline {
       });
       scored.sort((a, b) => b.score - a.score);
 
-      const relevant = scored.filter((s) => s.score >= 10).slice(0, 4).map((s) => s.p);
+      const relevant = scored
+        .filter((s) => s.score >= 10)
+        .slice(0, 4)
+        .map((s) => s.p);
       const developed = allPrefs
-        .filter((p) => p.aesthetic_critique.includes('emerged from') || p.aesthetic_critique.includes('Revised') || p.aesthetic_critique.includes('Reinforced'))
+        .filter(
+          (p) =>
+            p.aesthetic_critique.includes('emerged from') ||
+            p.aesthetic_critique.includes('Revised') ||
+            p.aesthetic_critique.includes('Reinforced'),
+        )
         .slice(0, 4);
 
       const combined: typeof allPrefs = [];

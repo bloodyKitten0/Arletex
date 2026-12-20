@@ -27,7 +27,11 @@ export interface StrictRealityBlockInput {
   memoryTags?: EpistemicTag[];
 }
 
-export function tagMemoryClaim(claim: string, similarityOrScore = 0.65, timestamp?: string): EpistemicTag {
+export function tagMemoryClaim(
+  claim: string,
+  similarityOrScore = 0.65,
+  timestamp?: string,
+): EpistemicTag {
   return {
     source: 'remembered',
     confidence: Math.max(0.1, Math.min(0.95, Math.round(similarityOrScore * 100) / 100)),
@@ -62,11 +66,58 @@ export function tagUnknownClaim(claim: string): EpistemicTag {
 }
 
 const STOPWORDS = new Set([
-  'the', 'and', 'for', 'with', 'that', 'this', 'from', 'into', 'have', 'been', 'were', 'was',
-  'are', 'you', 'your', 'just', 'like', 'about', 'really', 'very', 'some', 'more', 'only',
-  'also', 'even', 'then', 'than', 'when', 'what', 'will', 'would', 'could', 'should', 'here',
-  'there', 'yeah', 'okay', 'still', 'back', 'going', 'gonna', 'have', 'had', 'not', "don't",
-  "didn't", "never", "isn't", "wasn't", "haven't", "can't", "won't",
+  'the',
+  'and',
+  'for',
+  'with',
+  'that',
+  'this',
+  'from',
+  'into',
+  'have',
+  'been',
+  'were',
+  'was',
+  'are',
+  'you',
+  'your',
+  'just',
+  'like',
+  'about',
+  'really',
+  'very',
+  'some',
+  'more',
+  'only',
+  'also',
+  'even',
+  'then',
+  'than',
+  'when',
+  'what',
+  'will',
+  'would',
+  'could',
+  'should',
+  'here',
+  'there',
+  'yeah',
+  'okay',
+  'still',
+  'back',
+  'going',
+  'gonna',
+  'have',
+  'had',
+  'not',
+  "don't",
+  "didn't",
+  'never',
+  "isn't",
+  "wasn't",
+  "haven't",
+  "can't",
+  "won't",
 ]);
 
 function contentTokens(text: string): string[] {
@@ -99,8 +150,10 @@ function durationToHours(text: string): number | null {
 }
 
 const OS_RE = /\b(linux|windows|macos|mac|ubuntu|fedora|arch)\b/i;
-const COMPLETION_POS_RE = /\b(?:finished|done\s+with|completed|already\s+built|already\s+fixed|fixed\s+the|working\s+on|built\s+the|started)\b/i;
-const COMPLETION_NEG_RE = /\b(?:never\s+(?:even\s+)?(?:started|touched|built|fixed|finished)|haven't\s+(?:started|touched|built|fixed|finished)|didn't\s+(?:start|touch|build|fix|finish)|not\s+started)\b/i;
+const COMPLETION_POS_RE =
+  /\b(?:finished|done\s+with|completed|already\s+built|already\s+fixed|fixed\s+the|working\s+on|built\s+the|started)\b/i;
+const COMPLETION_NEG_RE =
+  /\b(?:never\s+(?:even\s+)?(?:started|touched|built|fixed|finished)|haven't\s+(?:started|touched|built|fixed|finished)|didn't\s+(?:start|touch|build|fix|finish)|not\s+started)\b/i;
 
 /**
  * Detects direct factual contradictions between Proof's current message and his last 1-6 turns.
@@ -176,8 +229,11 @@ export function detectUserContradiction(
     const LOVE_POS = /\b(?:love|like|enjoy|prefer)\b/i;
     const LOVE_NEG = /\b(?:hate|can't\s+stand|despise|dislike|never\s+liked)\b/i;
     if (
-      (shared.length >= 2 && prevNeg !== curNeg && !/\b(?:sorry|didn't\s+mean|wait)\b/i.test(cur)) ||
-      ((LOVE_POS.test(prev) && LOVE_NEG.test(cur)) || (LOVE_NEG.test(prev) && LOVE_POS.test(cur)))
+      (shared.length >= 2 &&
+        prevNeg !== curNeg &&
+        !/\b(?:sorry|didn't\s+mean|wait)\b/i.test(cur)) ||
+      (LOVE_POS.test(prev) && LOVE_NEG.test(cur)) ||
+      (LOVE_NEG.test(prev) && LOVE_POS.test(cur))
     ) {
       return {
         topic: shared[0]!,
@@ -221,7 +277,9 @@ export function buildStrictRealityBlock(input: StrictRealityBlockInput): string 
   }
 
   if (typeof input.micActive === 'boolean') {
-    lines.push(`- Mic: ${input.micActive ? 'actively capturing' : 'idle / not recording'} (directly_observed)`);
+    lines.push(
+      `- Mic: ${input.micActive ? 'actively capturing' : 'idle / not recording'} (directly_observed)`,
+    );
   }
 
   if (input.turnReceipts.length > 0) {
@@ -231,7 +289,9 @@ export function buildStrictRealityBlock(input: StrictRealityBlockInput): string 
     });
     lines.push(`- Actions executed this turn: ${compactReceipts.join(', ')}`);
   } else {
-    lines.push(`- Actions executed this turn: none (do not claim you checked files, logs, or tabs)`);
+    lines.push(
+      `- Actions executed this turn: none (do not claim you checked files, logs, or tabs)`,
+    );
   }
 
   if (input.contradiction) {
@@ -274,7 +334,7 @@ export function formatInCharacterFailure(
 
   let spokenLine: string;
   if (adrenaline >= 0.55 || cortisol >= 0.6) {
-    spokenLine = "That jammed on me—not doing that blind, hang on.";
+    spokenLine = 'That jammed on me—not doing that blind, hang on.';
   } else if (melatonin >= 0.52) {
     spokenLine = "Didn't go through just now—brain's a little slow, give me a sec.";
   } else {

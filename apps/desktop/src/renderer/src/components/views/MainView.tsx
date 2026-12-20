@@ -35,7 +35,8 @@ export const MainView: React.FC<MainViewProps> = ({ onNavigateSection }) => {
         api.getApeState(),
         api.checkInferenceHealth(),
         api.getAutonomyStatus(),
-        api.listKnowledgeDocuments?.() ?? Promise.resolve({ success: false as const, error: 'unavailable' }),
+        api.listKnowledgeDocuments?.() ??
+          Promise.resolve({ success: false as const, error: 'unavailable' }),
         api.listMemories({ limit: 500 }),
       ]);
 
@@ -72,8 +73,10 @@ export const MainView: React.FC<MainViewProps> = ({ onNavigateSection }) => {
 
   const pad = engineState?.affective?.pad ?? engineState?.pad ?? null;
   const mood = engineState?.affective?.currentMood ?? engineState?.currentMood ?? 'Unavailable';
-  const activeEmotions = engineState?.affective?.activeEmotions ?? engineState?.activeEmotions ?? [];
-  const activeModelName = healthInfo?.modelLoaded || (healthInfo?.status === 'ready' ? 'Connected' : 'Unavailable');
+  const activeEmotions =
+    engineState?.affective?.activeEmotions ?? engineState?.activeEmotions ?? [];
+  const activeModelName =
+    healthInfo?.modelLoaded || (healthInfo?.status === 'ready' ? 'Connected' : 'Unavailable');
   const inferenceStatus = healthInfo?.status || 'disconnected';
 
   return (
@@ -207,7 +210,11 @@ export const MainView: React.FC<MainViewProps> = ({ onNavigateSection }) => {
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span style={{ color: 'var(--dev-text-muted)' }}>Inference Status:</span>
-              <span style={{ color: inferenceStatus === 'ready' ? 'var(--dev-accent-emerald)' : '#f59e0b' }}>
+              <span
+                style={{
+                  color: inferenceStatus === 'ready' ? 'var(--dev-accent-emerald)' : '#f59e0b',
+                }}
+              >
                 {inferenceStatus}
               </span>
             </div>
@@ -217,7 +224,11 @@ export const MainView: React.FC<MainViewProps> = ({ onNavigateSection }) => {
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span style={{ color: 'var(--dev-text-muted)' }}>Latency:</span>
-              <span>{typeof healthInfo?.latencyMs === 'number' ? `${healthInfo.latencyMs} ms` : 'Unavailable'}</span>
+              <span>
+                {typeof healthInfo?.latencyMs === 'number'
+                  ? `${healthInfo.latencyMs} ms`
+                  : 'Unavailable'}
+              </span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span style={{ color: 'var(--dev-text-muted)' }}>Provider:</span>
@@ -295,7 +306,13 @@ export const MainView: React.FC<MainViewProps> = ({ onNavigateSection }) => {
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span style={{ color: 'var(--dev-text-muted)' }}>Autonomous Agency Loop:</span>
-              <span style={{ color: autonomyInfo?.isEnabled ? 'var(--dev-accent-emerald)' : 'var(--dev-text-muted)' }}>
+              <span
+                style={{
+                  color: autonomyInfo?.isEnabled
+                    ? 'var(--dev-accent-emerald)'
+                    : 'var(--dev-text-muted)',
+                }}
+              >
                 {autonomyInfo ? (autonomyInfo.isEnabled ? 'Enabled' : 'Paused') : 'Unavailable'}
               </span>
             </div>
@@ -367,7 +384,9 @@ export const MainView: React.FC<MainViewProps> = ({ onNavigateSection }) => {
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span style={{ color: 'var(--dev-text-muted)' }}>Benchmark Telemetry:</span>
-              <span style={{ color: 'var(--dev-text-muted)' }}>Run CLI benchmark for live score</span>
+              <span style={{ color: 'var(--dev-text-muted)' }}>
+                Run CLI benchmark for live score
+              </span>
             </div>
           </div>
         </div>

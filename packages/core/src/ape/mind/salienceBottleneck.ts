@@ -41,8 +41,12 @@ export function applySalienceBottleneck(
   const scored: ScoredAttentionSignal[] = candidates
     .filter((c) => c && c.summary && c.summary.trim().length > 0)
     .map((c) => {
-      const hab = typeof c.habituationMultiplier === 'number' ? Math.max(0.15, Math.min(2.4, c.habituationMultiplier)) : 1.0;
-      const emo = typeof c.emotionalCharge === 'number' ? Math.max(0, Math.min(1, c.emotionalCharge)) : 0;
+      const hab =
+        typeof c.habituationMultiplier === 'number'
+          ? Math.max(0.15, Math.min(2.4, c.habituationMultiplier))
+          : 1.0;
+      const emo =
+        typeof c.emotionalCharge === 'number' ? Math.max(0, Math.min(1, c.emotionalCharge)) : 0;
       const nov = typeof c.novelty === 'number' ? Math.max(0, Math.min(1, c.novelty)) : 0;
       const raw = c.baseSalience * 0.65 + emo * 0.25 + nov * 0.1;
       const finalScore = Math.round(Math.max(0, raw * hab) * 1000) / 1000;

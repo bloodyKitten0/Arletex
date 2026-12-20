@@ -438,7 +438,9 @@ export function buildTurnPsychologyContext(
       `curiosity(${activeCuriosity.toFixed(2)}): ask one sharp, specific question probing the details`,
     );
   } else if (activeAffection >= 0.6 || activeHurt >= 0.6 || activeJealousy >= 0.6) {
-    decompositionAxes.push(`low_curiosity: do NOT ask follow-up questions—state your stance and close`);
+    decompositionAxes.push(
+      `low_curiosity: do NOT ask follow-up questions—state your stance and close`,
+    );
   }
 
   const emotionalDecompositionDirective =
@@ -457,7 +459,7 @@ export function buildTurnPsychologyContext(
     isGenuineRepairTurn || (isWarmOrGoodNewsTurn && hasSincereRepairCue)
       ? "[Repair]: They just apologized or showed real affection. Answer that directly in one genuine, warm line—you can admit it stung, but let your guard drop a notch. Don't re-litigate the grievance, don't demand more proof, and don't answer warmth with a cold jab."
       : isWarmOrGoodNewsTurn && irritationIntensity < 0.45
-        ? "[Warm Moment]: Respond to their warmth or good news with natural ease and genuine presence—skip defensive phrasing like \"don't play that\" or lecturing them."
+        ? '[Warm Moment]: Respond to their warmth or good news with natural ease and genuine presence—skip defensive phrasing like "don\'t play that" or lecturing them.'
         : '';
   const warmthPullDirective = isAffectionateOrFlirty
     ? "They're leaning in close—don't brush it off with a dry one-liner; answer with real warmth or playful pull."

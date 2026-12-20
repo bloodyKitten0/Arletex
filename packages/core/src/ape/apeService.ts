@@ -119,7 +119,10 @@ import { PersonalProjectService } from './agency/personalProjectService.js';
 import { ResourceGovernor } from './agency/resourceGovernor.js';
 import { IntellectualEngine } from './cognition/intellectualEngine.js';
 import { PerceptualAffectService } from './perception/perceptualAffectService.js';
-import { InMemoryNarrativeRepository, NarrativeIdentityEngine } from './mind/narrativeIdentityEngine.js';
+import {
+  InMemoryNarrativeRepository,
+  NarrativeIdentityEngine,
+} from './mind/narrativeIdentityEngine.js';
 import {
   DistinguishEntitiesResult,
   InMemoryTemporalRepository,
@@ -142,8 +145,14 @@ import {
   InMemorySituationalRepository,
   SituationalAwarenessEngine,
 } from './perception/situationalAwarenessEngine.js';
-import { InMemoryAttentionRepository, AttentionSalienceEngine } from './cognition/attentionSalienceEngine.js';
-import { InMemoryWorkingMemoryRepository, WorkingMemoryEngine } from './cognition/workingMemoryEngine.js';
+import {
+  InMemoryAttentionRepository,
+  AttentionSalienceEngine,
+} from './cognition/attentionSalienceEngine.js';
+import {
+  InMemoryWorkingMemoryRepository,
+  WorkingMemoryEngine,
+} from './cognition/workingMemoryEngine.js';
 import {
   InMemoryMultiSystemMemoryRepository,
   MultiSystemMemoryEngine,
@@ -152,14 +161,23 @@ import {
   InMemoryLearningRepository,
   LearningAdaptationEngine,
 } from './cognition/learningAdaptationEngine.js';
-import { InMemoryReasoningRepository, GeneralReasoningEngine } from './cognition/generalReasoningEngine.js';
-import { InMemoryCausalRepository, CausalReasoningEngine } from './cognition/causalReasoningEngine.js';
+import {
+  InMemoryReasoningRepository,
+  GeneralReasoningEngine,
+} from './cognition/generalReasoningEngine.js';
+import {
+  InMemoryCausalRepository,
+  CausalReasoningEngine,
+} from './cognition/causalReasoningEngine.js';
 import {
   InMemoryPredictiveRepository,
   PredictiveCognitionEngine,
 } from './cognition/predictiveCognitionEngine.js';
 import { InMemorySimulationRepository, SimulationEngine } from './cognition/simulationEngine.js';
-import { InMemoryMetacognitionRepository, MetacognitionEngine } from './cognition/metacognitionEngine.js';
+import {
+  InMemoryMetacognitionRepository,
+  MetacognitionEngine,
+} from './cognition/metacognitionEngine.js';
 import {
   InMemoryGlobalCognitiveRepository,
   GlobalCognitiveIntegrationEngine,
@@ -173,7 +191,10 @@ import {
   InMemoryPersistentPlanningRepository,
   PersistentPlanningEngine,
 } from './agency/persistentPlanningEngine.js';
-import { InMemoryDeliberationRepository, DeliberationEngine } from './cognition/deliberationEngine.js';
+import {
+  InMemoryDeliberationRepository,
+  DeliberationEngine,
+} from './cognition/deliberationEngine.js';
 import {
   InMemoryAutonomousActivityRepository,
   AutonomousAgencyEngine,
@@ -1236,7 +1257,10 @@ export class ApeService {
       // 2b. Competing core drives generate context-driven autonomous goals when neglected
       const liveLoops = this.openLoopEngine.getActiveLoops().map((l) => l.summary);
       const liveSimmering = this.existentialEngine.getSimmeringQuestions(1)[0]?.question;
-      const liveTopics = this.emergentHabitsEngine.listAll().map((h) => h.key).slice(0, 3);
+      const liveTopics = this.emergentHabitsEngine
+        .listAll()
+        .map((h) => h.key)
+        .slice(0, 3);
       const neglectedDriveGoals = this.neuromodulatorEngine.generateNeglectedDriveGoals({
         openLoops: liveLoops,
         recentTopics: liveTopics,
@@ -1258,7 +1282,8 @@ export class ApeService {
       const q = this.existentialEngine.surfaceRelevantQuestion({
         isQuietReflection: true,
         serotonin: this.neuromodulatorEngine.getState().serotonin,
-        loneliness: this.repo.getActiveEmotions().find((e) => e.emotionId === 'loneliness')?.intensity ?? 0,
+        loneliness:
+          this.repo.getActiveEmotions().find((e) => e.emotionId === 'loneliness')?.intensity ?? 0,
       });
       if (q) {
         this.openLoopEngine.addOrReinforceLoop({
@@ -1460,7 +1485,9 @@ export class ApeService {
             Math.min(
               1.0,
               Math.round(
-                cleanIntensity * this.neuromodulatorEngine.computeEmotionModulation(emoDef).activationGain * 1000,
+                cleanIntensity *
+                  this.neuromodulatorEngine.computeEmotionModulation(emoDef).activationGain *
+                  1000,
               ) / 1000,
             ),
           )

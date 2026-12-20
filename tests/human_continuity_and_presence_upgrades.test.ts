@@ -2,15 +2,15 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {
-  InnerStreamEngine,
-  IndependentProjectEngine,
-} from '../packages/core/src/index.js';
+import { InnerStreamEngine, IndependentProjectEngine } from '../packages/core/src/index.js';
 import { DatabaseService, MemoryRepository } from '../packages/database/src/index.js';
 import { ArletexBackendServer } from '../apps/desktop/src/backend/server.js';
 import { AmbientVisionObserver } from '../apps/desktop/src/backend/perception/ambientVisionObserver.js';
 import { SleepConsolidationService } from '../apps/desktop/src/backend/services/sleepConsolidationService.js';
-import { computeRmsEnergy, VadStateMachine } from '../apps/desktop/src/renderer/src/utils/voicePresence.js';
+import {
+  computeRmsEnergy,
+  VadStateMachine,
+} from '../apps/desktop/src/renderer/src/utils/voicePresence.js';
 
 function createTestBmp(width: number, height: number, r: number, g: number, b: number): Buffer {
   const rowSize = Math.floor((24 * width + 31) / 32) * 4;

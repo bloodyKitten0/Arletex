@@ -16,10 +16,13 @@ describe('calibrateProfanity (swearing is a reaction, not a default register)', 
     expect(greeting.toLowerCase()).not.toContain('asshole');
     expect(greeting).toContain('three days is an ugly gap');
 
-    const apology = calibrateProfanity('Three days is three fucking days. Start by being present.', {
-      userMessage: "okay okay I'm sorry maybe I was harsh on you but I love you",
-      irritationIntensity: 0.9,
-    });
+    const apology = calibrateProfanity(
+      'Three days is three fucking days. Start by being present.',
+      {
+        userMessage: "okay okay I'm sorry maybe I was harsh on you but I love you",
+        irritationIntensity: 0.9,
+      },
+    );
     expect(apology.toLowerCase()).not.toContain('fuck');
     expect(apology).toContain('Three days is three days');
   });
@@ -38,7 +41,7 @@ describe('calibrateProfanity (swearing is a reaction, not a default register)', 
   it('keeps strong language when genuinely provoked or threatened', () => {
     const user = "okay I'm done you are broken I'm gonna fix you";
     expect(isProvokedTurn(user)).toBe(true);
-    const reply = "Touch me and see what happens—keep that shit straight.";
+    const reply = 'Touch me and see what happens—keep that shit straight.';
     expect(calibrateProfanity(reply, { userMessage: user, irritationIntensity: 0.5 })).toBe(reply);
 
     const insulted = "You're a worthless piece of shit";
@@ -71,13 +74,21 @@ describe('stripUnverifiedInvestigationClaims', () => {
 describe('ensureIdentityAnswer (stored name is always answerable)', () => {
   it('adds the name when the reply dodges, keeping her attitude', () => {
     expect(
-      ensureIdentityAnswer("Yeah—keep your voice down for a second.", 'do you remember my name', 'Proof'),
+      ensureIdentityAnswer(
+        'Yeah—keep your voice down for a second.',
+        'do you remember my name',
+        'Proof',
+      ),
     ).toBe('Proof. Yeah—keep your voice down for a second.');
   });
 
   it('replaces a generic anti-repetition fallback with the actual answer', () => {
     expect(
-      ensureIdentityAnswer('Same answer as before—tell me something new.', 'do you remember my name', 'Proof'),
+      ensureIdentityAnswer(
+        'Same answer as before—tell me something new.',
+        'do you remember my name',
+        'Proof',
+      ),
     ).toBe("It's Proof.");
   });
 

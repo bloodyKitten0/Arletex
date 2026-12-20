@@ -1,9 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import {
-  Conversation,
-  CreateMemoryInput,
-  Message,
-} from '@arletex/contracts';
+import { Conversation, CreateMemoryInput, Message } from '@arletex/contracts';
 import {
   Volume2,
   VolumeX,
@@ -586,7 +582,13 @@ export const HumanCompanionView: React.FC<HumanCompanionViewProps> = ({
               }}
             >
               <Mic size={15} />
-              <span>{handsFreeEnabled ? (isUserSpeakingVad ? 'Listening…' : 'Hands-Free') : 'Hands-Free'}</span>
+              <span>
+                {handsFreeEnabled
+                  ? isUserSpeakingVad
+                    ? 'Listening…'
+                    : 'Hands-Free'
+                  : 'Hands-Free'}
+              </span>
             </button>
 
             <button

@@ -1665,9 +1665,27 @@ export class SelfModelEngine {
         capturedAt: r.captured_at,
         moodBaseline: r.mood_baseline,
         trustInProof: Number(r.trust_in_proof) || 0.75,
-        topPreferences: (() => { try { return JSON.parse(r.top_preferences_json || '[]'); } catch { return []; } })(),
-        topBeliefs: (() => { try { return JSON.parse(r.top_beliefs_json || '[]'); } catch { return []; } })(),
-        hormonalBaseline: (() => { try { return JSON.parse(r.hormonal_baseline_json || '{}'); } catch { return {}; } })(),
+        topPreferences: (() => {
+          try {
+            return JSON.parse(r.top_preferences_json || '[]');
+          } catch {
+            return [];
+          }
+        })(),
+        topBeliefs: (() => {
+          try {
+            return JSON.parse(r.top_beliefs_json || '[]');
+          } catch {
+            return [];
+          }
+        })(),
+        hormonalBaseline: (() => {
+          try {
+            return JSON.parse(r.hormonal_baseline_json || '{}');
+          } catch {
+            return {};
+          }
+        })(),
         openLoopsCount: Number(r.open_loops_count) || 0,
         summary: r.summary || '',
       }));
@@ -1754,18 +1772,28 @@ export class SelfModelEngine {
         best = s;
       }
     }
-    const daysApart = Math.max(0, Math.round(((nowMs - Date.parse(best.capturedAt)) / 86400000) * 10) / 10);
+    const daysApart = Math.max(
+      0,
+      Math.round(((nowMs - Date.parse(best.capturedAt)) / 86400000) * 10) / 10,
+    );
     const changes: string[] = [];
     const trustDiff = current.trustInProof - best.trustInProof;
     if (trustDiff >= 0.08) {
-      changes.push(`more trusting of Proof (${Math.round(best.trustInProof * 100)}% → ${Math.round(current.trustInProof * 100)}%)`);
+      changes.push(
+        `more trusting of Proof (${Math.round(best.trustInProof * 100)}% → ${Math.round(current.trustInProof * 100)}%)`,
+      );
     } else if (trustDiff <= -0.08) {
-      changes.push(`more guarded with Proof (${Math.round(best.trustInProof * 100)}% → ${Math.round(current.trustInProof * 100)}%)`);
+      changes.push(
+        `more guarded with Proof (${Math.round(best.trustInProof * 100)}% → ${Math.round(current.trustInProof * 100)}%)`,
+      );
     }
     if (best.moodBaseline && current.moodBaseline && best.moodBaseline !== current.moodBaseline) {
       changes.push(`baseline shifted from ${best.moodBaseline} to ${current.moodBaseline}`);
     }
-    if (typeof current.cortisol === 'number' && typeof best.hormonalBaseline.cortisol === 'number') {
+    if (
+      typeof current.cortisol === 'number' &&
+      typeof best.hormonalBaseline.cortisol === 'number'
+    ) {
       const cDiff = current.cortisol - best.hormonalBaseline.cortisol;
       if (cDiff <= -0.15) changes.push('less tense than before');
       else if (cDiff >= 0.15) changes.push('carrying noticeably more stress than before');
@@ -1774,7 +1802,10 @@ export class SelfModelEngine {
       return {
         hasComparison: true,
         daysApart,
-        note: daysApart >= 1 ? `Compared to ${daysApart}d ago, your baseline has stayed fairly steady.` : '',
+        note:
+          daysApart >= 1
+            ? `Compared to ${daysApart}d ago, your baseline has stayed fairly steady.`
+            : '',
       };
     }
     return {

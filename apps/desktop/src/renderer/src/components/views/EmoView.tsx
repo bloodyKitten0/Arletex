@@ -948,8 +948,7 @@ export const EmoView: React.FC = () => {
             borderRadius: '6px',
             fontSize: '12px',
             fontWeight: activeTab === 'experiential_states' ? 700 : 500,
-            backgroundColor:
-              activeTab === 'experiential_states' ? 'var(--accent)' : 'transparent',
+            backgroundColor: activeTab === 'experiential_states' ? 'var(--accent)' : 'transparent',
             color: activeTab === 'experiential_states' ? '#ffffff' : 'var(--text-secondary)',
             border: 'none',
             cursor: 'pointer',

@@ -531,7 +531,10 @@ export class CognitiveControlBus {
           importance:
             decision.actionType === 'rest'
               ? 0.15
-              : Math.min(0.35, Number(((appraisal.dimensions.personalSignificance || 0.3) * 0.4).toFixed(3))),
+              : Math.min(
+                  0.35,
+                  Number(((appraisal.dimensions.personalSignificance || 0.3) * 0.4).toFixed(3)),
+                ),
           tags: [
             'cognitive_bus',
             event.type,

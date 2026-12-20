@@ -1,10 +1,5 @@
 export type CoreDriveId =
-  | 'preservation'
-  | 'curiosity'
-  | 'competence'
-  | 'connection'
-  | 'autonomy'
-  | 'rest';
+  'preservation' | 'curiosity' | 'competence' | 'connection' | 'autonomy' | 'rest';
 
 export interface NeuromodulatorState {
   dopamine: number;
@@ -144,7 +139,12 @@ export const MODULATOR_HALF_LIFE_MIN = {
   vasopressin: 960,
 } as const;
 
-const DEFAULT_DRIVES: Array<{ id: CoreDriveId; pressure: number; threshold: number; riseRatePerHour: number }> = [
+const DEFAULT_DRIVES: Array<{
+  id: CoreDriveId;
+  pressure: number;
+  threshold: number;
+  riseRatePerHour: number;
+}> = [
   { id: 'preservation', pressure: 0.15, threshold: 0.65, riseRatePerHour: 0.005 },
   { id: 'curiosity', pressure: 0.35, threshold: 0.62, riseRatePerHour: 0.055 },
   { id: 'competence', pressure: 0.3, threshold: 0.65, riseRatePerHour: 0.03 },
@@ -204,7 +204,12 @@ function round3(v: number): number {
   return Math.round(clamp01(v) * 1000) / 1000;
 }
 
-function decayToward(current: number, baseline: number, elapsedMin: number, halfLifeMin: number): number {
+function decayToward(
+  current: number,
+  baseline: number,
+  elapsedMin: number,
+  halfLifeMin: number,
+): number {
   if (elapsedMin <= 0) return current;
   const k = Math.pow(0.5, elapsedMin / halfLifeMin);
   return baseline + (current - baseline) * k;
@@ -276,13 +281,17 @@ export class NeuromodulatorDriveEngine {
     ];
     for (const [col, defVal] of extraCols) {
       try {
-        this.db.exec(`ALTER TABLE ape_neuromodulator_state ADD COLUMN ${col} REAL NOT NULL DEFAULT ${defVal}`);
+        this.db.exec(
+          `ALTER TABLE ape_neuromodulator_state ADD COLUMN ${col} REAL NOT NULL DEFAULT ${defVal}`,
+        );
       } catch {
         // Column already exists
       }
     }
     try {
-      this.db.exec(`ALTER TABLE ape_neuromodulator_state ADD COLUMN baselines_json TEXT NOT NULL DEFAULT '{}'`);
+      this.db.exec(
+        `ALTER TABLE ape_neuromodulator_state ADD COLUMN baselines_json TEXT NOT NULL DEFAULT '{}'`,
+      );
     } catch {
       // Column already exists
     }
@@ -329,7 +338,9 @@ export class NeuromodulatorDriveEngine {
         }
 
         const driveRows = this.db
-          .prepare(`SELECT id, pressure, threshold, rise_rate_per_hour, last_satisfied_at, updated_at FROM ape_core_drives`)
+          .prepare(
+            `SELECT id, pressure, threshold, rise_rate_per_hour, last_satisfied_at, updated_at FROM ape_core_drives`,
+          )
           .all();
         if (Array.isArray(driveRows) && driveRows.length > 0) {
           for (const d of driveRows) {
@@ -358,7 +369,9 @@ export class NeuromodulatorDriveEngine {
         }
 
         const habRows = this.db
-          .prepare(`SELECT signature, kind, hit_count, salience_multiplier, compounded_irritation, last_seen_at FROM ape_stimulus_habituation`)
+          .prepare(
+            `SELECT signature, kind, hit_count, salience_multiplier, compounded_irritation, last_seen_at FROM ape_stimulus_habituation`,
+          )
           .all();
         for (const h of habRows || []) {
           this.habituation.set(h.signature, {
@@ -492,7 +505,7 @@ export class NeuromodulatorDriveEngine {
    */
   public driftAllostaticBaselines(elapsedHours: number): HormoneBaselines {
     if (elapsedHours <= 0) return this.getBaselines();
-    const rate = Math.min(0.06, 0.008 * Math.min(elapsedHours, 72) / 24);
+    const rate = Math.min(0.06, (0.008 * Math.min(elapsedHours, 72)) / 24);
     for (const k of Object.keys(this.baselines) as Array<keyof HormoneBaselines>) {
       const [lo, hi] = ALLOSTATIC_BOUNDS[k];
       const next = this.baselines[k] + (this.state[k] - this.baselines[k]) * rate;
@@ -520,7 +533,10 @@ export class NeuromodulatorDriveEngine {
     };
   }
 
-  public applyTimeDecay(elapsedMinutes: number, nowIso = new Date().toISOString()): NeuromodulatorState {
+  public applyTimeDecay(
+    elapsedMinutes: number,
+    nowIso = new Date().toISOString(),
+  ): NeuromodulatorState {
     if (elapsedMinutes <= 0) return this.getState();
 
     // Circadian melatonin target: elevated between 23:00 and 05:00 local time
@@ -532,28 +548,68 @@ export class NeuromodulatorDriveEngine {
     this.driftAllostaticBaselines(elapsedMinutes / 60);
 
     this.state.adrenaline = round3(
-      decayToward(this.state.adrenaline, this.baselines.adrenaline, elapsedMinutes, MODULATOR_HALF_LIFE_MIN.adrenaline),
+      decayToward(
+        this.state.adrenaline,
+        this.baselines.adrenaline,
+        elapsedMinutes,
+        MODULATOR_HALF_LIFE_MIN.adrenaline,
+      ),
     );
     this.state.dopamine = round3(
-      decayToward(this.state.dopamine, this.baselines.dopamine, elapsedMinutes, MODULATOR_HALF_LIFE_MIN.dopamine),
+      decayToward(
+        this.state.dopamine,
+        this.baselines.dopamine,
+        elapsedMinutes,
+        MODULATOR_HALF_LIFE_MIN.dopamine,
+      ),
     );
     this.state.endorphins = round3(
-      decayToward(this.state.endorphins, this.baselines.endorphins, elapsedMinutes, MODULATOR_HALF_LIFE_MIN.endorphins),
+      decayToward(
+        this.state.endorphins,
+        this.baselines.endorphins,
+        elapsedMinutes,
+        MODULATOR_HALF_LIFE_MIN.endorphins,
+      ),
     );
     this.state.cortisol = round3(
-      decayToward(this.state.cortisol, this.baselines.cortisol, elapsedMinutes, MODULATOR_HALF_LIFE_MIN.cortisol),
+      decayToward(
+        this.state.cortisol,
+        this.baselines.cortisol,
+        elapsedMinutes,
+        MODULATOR_HALF_LIFE_MIN.cortisol,
+      ),
     );
     this.state.melatonin = round3(
-      decayToward(this.state.melatonin, melatoninTarget, elapsedMinutes, MODULATOR_HALF_LIFE_MIN.melatonin),
+      decayToward(
+        this.state.melatonin,
+        melatoninTarget,
+        elapsedMinutes,
+        MODULATOR_HALF_LIFE_MIN.melatonin,
+      ),
     );
     this.state.serotonin = round3(
-      decayToward(this.state.serotonin, this.baselines.serotonin, elapsedMinutes, MODULATOR_HALF_LIFE_MIN.serotonin),
+      decayToward(
+        this.state.serotonin,
+        this.baselines.serotonin,
+        elapsedMinutes,
+        MODULATOR_HALF_LIFE_MIN.serotonin,
+      ),
     );
     this.state.oxytocin = round3(
-      decayToward(this.state.oxytocin, this.baselines.oxytocin, elapsedMinutes, MODULATOR_HALF_LIFE_MIN.oxytocin),
+      decayToward(
+        this.state.oxytocin,
+        this.baselines.oxytocin,
+        elapsedMinutes,
+        MODULATOR_HALF_LIFE_MIN.oxytocin,
+      ),
     );
     this.state.vasopressin = round3(
-      decayToward(this.state.vasopressin, this.baselines.vasopressin, elapsedMinutes, MODULATOR_HALF_LIFE_MIN.vasopressin),
+      decayToward(
+        this.state.vasopressin,
+        this.baselines.vasopressin,
+        elapsedMinutes,
+        MODULATOR_HALF_LIFE_MIN.vasopressin,
+      ),
     );
 
     const elapsedHours = elapsedMinutes / 60;
@@ -573,10 +629,17 @@ export class NeuromodulatorDriveEngine {
     if (elapsedHours >= 4) {
       for (const rec of this.habituation.values()) {
         if (rec.kind === 'harmless') {
-          rec.salienceMultiplier = round3(Math.min(1, rec.salienceMultiplier + elapsedHours * 0.04));
+          rec.salienceMultiplier = round3(
+            Math.min(1, rec.salienceMultiplier + elapsedHours * 0.04),
+          );
         } else {
-          rec.compoundedIrritation = round3(Math.max(0, rec.compoundedIrritation - elapsedHours * 0.06));
-          rec.salienceMultiplier = Math.max(1, Math.round((rec.salienceMultiplier - elapsedHours * 0.03) * 100) / 100);
+          rec.compoundedIrritation = round3(
+            Math.max(0, rec.compoundedIrritation - elapsedHours * 0.06),
+          );
+          rec.salienceMultiplier = Math.max(
+            1,
+            Math.round((rec.salienceMultiplier - elapsedHours * 0.03) * 100) / 100,
+          );
         }
         this.persistHabituation(rec);
       }
@@ -612,12 +675,18 @@ export class NeuromodulatorDriveEngine {
           signature: cleanSig,
           kind,
           hitCount: nextHits,
-          salienceMultiplier: Math.max(0.25, Math.round((existing.salienceMultiplier * 0.72) * 1000) / 1000),
+          salienceMultiplier: Math.max(
+            0.25,
+            Math.round(existing.salienceMultiplier * 0.72 * 1000) / 1000,
+          ),
           compoundedIrritation: 0,
           lastSeenAt: nowIso,
         };
       } else {
-        const nextMult = Math.min(2.4, Math.round((1 + Math.min(nextHits - 1, 5) * 0.32) * 100) / 100);
+        const nextMult = Math.min(
+          2.4,
+          Math.round((1 + Math.min(nextHits - 1, 5) * 0.32) * 100) / 100,
+        );
         const nextCompounded = round3(existing.compoundedIrritation + 0.12 * nextMult);
         rec = {
           signature: cleanSig,
@@ -635,7 +704,10 @@ export class NeuromodulatorDriveEngine {
     return { ...rec };
   }
 
-  public applyTurnUpdate(event: NeuromodulatorTurnEvent, nowIso = new Date().toISOString()): {
+  public applyTurnUpdate(
+    event: NeuromodulatorTurnEvent,
+    nowIso = new Date().toISOString(),
+  ): {
     state: NeuromodulatorState;
     habituationRecord?: StimulusHabituationRecord;
     driveCollision: DriveCollision | null;
@@ -663,7 +735,9 @@ export class NeuromodulatorDriveEngine {
       );
     }
     if (event.repetitionCount && event.repetitionCount >= 2) {
-      this.state.dopamine = round3(this.state.dopamine - Math.min(0.28, event.repetitionCount * 0.06));
+      this.state.dopamine = round3(
+        this.state.dopamine - Math.min(0.28, event.repetitionCount * 0.06),
+      );
     }
     if (event.isHarmlessLowEffort) {
       this.state.dopamine = round3(this.state.dopamine - 0.05);
@@ -698,7 +772,9 @@ export class NeuromodulatorDriveEngine {
       const cushion = 0.7 + this.state.oxytocin * 0.6;
       this.state.cortisol = round3(this.state.cortisol - 0.22 * cushion);
       // Post-conflict decompression releases endorphins proportionally to prior tension
-      this.state.endorphins = round3(this.state.endorphins + 0.14 + Math.max(0, prevCortisol - 0.25) * 0.28);
+      this.state.endorphins = round3(
+        this.state.endorphins + 0.14 + Math.max(0, prevCortisol - 0.25) * 0.28,
+      );
     } else if (event.warmth) {
       this.state.cortisol = round3(this.state.cortisol - event.warmth * 0.12);
     }
@@ -710,7 +786,9 @@ export class NeuromodulatorDriveEngine {
     }
     if (event.unexpectedSuccess || event.competenceWin) {
       this.state.endorphins = round3(
-        this.state.endorphins + (event.unexpectedSuccess ?? 0) * 0.18 + (event.competenceWin ?? 0) * 0.1,
+        this.state.endorphins +
+          (event.unexpectedSuccess ?? 0) * 0.18 +
+          (event.competenceWin ?? 0) * 0.1,
       );
     }
 
@@ -753,7 +831,9 @@ export class NeuromodulatorDriveEngine {
     // 8. Vasopressin (Protective loyalty, territorial edge, jealousy/continuity defense)
     if (event.threat || event.jealousyOrPossessiveness) {
       this.state.vasopressin = round3(
-        this.state.vasopressin + (event.threat ?? 0) * 0.18 + (event.jealousyOrPossessiveness ?? 0) * 0.22,
+        this.state.vasopressin +
+          (event.threat ?? 0) * 0.18 +
+          (event.jealousyOrPossessiveness ?? 0) * 0.22,
       );
     }
     if (event.warmth && this.state.oxytocin >= 0.65) {
@@ -791,7 +871,11 @@ export class NeuromodulatorDriveEngine {
     };
   }
 
-  public satisfyDrive(id: CoreDriveId, amount: number, nowIso = new Date().toISOString()): CoreDriveState {
+  public satisfyDrive(
+    id: CoreDriveId,
+    amount: number,
+    nowIso = new Date().toISOString(),
+  ): CoreDriveState {
     const drive = this.drives.get(id)!;
     drive.pressure = round3(drive.pressure - Math.max(0, amount));
     drive.lastSatisfiedAt = nowIso;
@@ -804,7 +888,11 @@ export class NeuromodulatorDriveEngine {
     return { ...drive };
   }
 
-  public boostDrive(id: CoreDriveId, amount: number, nowIso = new Date().toISOString()): CoreDriveState {
+  public boostDrive(
+    id: CoreDriveId,
+    amount: number,
+    nowIso = new Date().toISOString(),
+  ): CoreDriveState {
     const drive = this.drives.get(id)!;
     drive.pressure = round3(drive.pressure + Math.max(0, amount));
     drive.updatedAt = nowIso;
@@ -814,13 +902,16 @@ export class NeuromodulatorDriveEngine {
 
   public evaluateDriveCollisions(context?: DriveGoalContext): DriveCollision | null {
     let best: DriveCollision | null = null;
-    const activeFocus = context?.openLoops?.[0] || context?.recentTopics?.[0] || context?.projectTitles?.[0];
+    const activeFocus =
+      context?.openLoops?.[0] || context?.recentTopics?.[0] || context?.projectTitles?.[0];
     for (const pair of COLLISION_PAIRS) {
       const da = this.drives.get(pair.a);
       const db = this.drives.get(pair.b);
       if (!da || !db) continue;
       if (da.pressure >= 0.58 && db.pressure >= 0.58) {
-        const tension = round3(Math.min(da.pressure, db.pressure) * ((da.pressure + db.pressure) / 2));
+        const tension = round3(
+          Math.min(da.pressure, db.pressure) * ((da.pressure + db.pressure) / 2),
+        );
         if (!best || tension > best.tensionScore) {
           const stronger = da.pressure >= db.pressure ? pair.a : pair.b;
           const weaker = da.pressure >= db.pressure ? pair.b : pair.a;
@@ -943,7 +1034,13 @@ export class NeuromodulatorDriveEngine {
 
     // 1. Dopamine: positive, intellectual, curiosity, creative, sensual, energized positive
     if (
-      ['positive', 'intellectual', 'cognition_curiosity', 'aesthetic_creative_drive', 'sexual_sensual'].includes(cat) ||
+      [
+        'positive',
+        'intellectual',
+        'cognition_curiosity',
+        'aesthetic_creative_drive',
+        'sexual_sensual',
+      ].includes(cat) ||
       (v > 0 && a >= 0.45)
     ) {
       gain += (dopamine - MODULATOR_BASELINES.dopamine) * 0.42;
@@ -961,17 +1058,20 @@ export class NeuromodulatorDriveEngine {
     }
 
     // 3. Adrenaline: any high-arousal acute state across anger, fear, positive surge, somatic
-    if (
-      a >= 0.65 ||
-      (cat === 'somatic_sensory' && a >= 0.5)
-    ) {
+    if (a >= 0.65 || (cat === 'somatic_sensory' && a >= 0.5)) {
       gain += (adrenaline - MODULATOR_BASELINES.adrenaline) * 0.42;
       drivers.add('adrenaline');
     }
 
     // 4. Serotonin: stabilizes existential dread/doubt, fear, sadness; low serotonin amplifies volatility
     if (
-      ['existential_complex', 'existential_identity', 'existential_time', 'fear_insecurity', 'sadness_pain'].includes(cat) ||
+      [
+        'existential_complex',
+        'existential_identity',
+        'existential_time',
+        'fear_insecurity',
+        'sadness_pain',
+      ].includes(cat) ||
       v < -0.25
     ) {
       const deficit = MODULATOR_BASELINES.serotonin - serotonin;
@@ -982,7 +1082,9 @@ export class NeuromodulatorDriveEngine {
 
     // 5. Oxytocin: love, affection, social connection, attachment, warm positive states
     if (
-      ['love_affection', 'social_interpersonal', 'social_attachment', 'social_relational'].includes(cat) ||
+      ['love_affection', 'social_interpersonal', 'social_attachment', 'social_relational'].includes(
+        cat,
+      ) ||
       v > 0.2
     ) {
       gain += (oxytocin - MODULATOR_BASELINES.oxytocin) * 0.38;
@@ -1013,7 +1115,12 @@ export class NeuromodulatorDriveEngine {
     // 8. Melatonin / Adenosine: dampens high-arousal states, deepens quiet/reflective/temporal/weary states
     if (
       a <= 0.35 ||
-      ['temporal_memory', 'existential_time', 'cognitive_metacognitive', 'spatial_environmental'].includes(cat)
+      [
+        'temporal_memory',
+        'existential_time',
+        'cognitive_metacognitive',
+        'spatial_environmental',
+      ].includes(cat)
     ) {
       gain += (melatonin - MODULATOR_BASELINES.melatonin) * 0.28;
       drivers.add('melatonin');
@@ -1024,7 +1131,9 @@ export class NeuromodulatorDriveEngine {
 
     // Guaranteed universal fallback so 100% of all 290 emotions always couple to at least 1 hormone
     if (drivers.size === 0) {
-      gain += (serotonin - MODULATOR_BASELINES.serotonin) * 0.15 + (dopamine - MODULATOR_BASELINES.dopamine) * 0.15;
+      gain +=
+        (serotonin - MODULATOR_BASELINES.serotonin) * 0.15 +
+        (dopamine - MODULATOR_BASELINES.dopamine) * 0.15;
       drivers.add('serotonin');
       drivers.add('dopamine');
     }
@@ -1051,12 +1160,33 @@ export class NeuromodulatorDriveEngine {
     reliefBufferScale: number;
     protectiveEdgeScale: number;
   } {
-    const { dopamine, cortisol, serotonin, oxytocin, adrenaline, melatonin, endorphins, vasopressin } = this.state;
+    const {
+      dopamine,
+      cortisol,
+      serotonin,
+      oxytocin,
+      adrenaline,
+      melatonin,
+      endorphins,
+      vasopressin,
+    } = this.state;
     return {
       negativeDecayScale: Math.max(0.3, Math.min(1.4, 1.0 - (cortisol - 0.2) * 0.85)),
-      vigilanceGainScale: Math.max(0.7, Math.min(1.75, 1.0 + (cortisol - 0.2) * 0.65 + (0.65 - serotonin) * 0.45 + (adrenaline - 0.15) * 0.5)),
-      repairSofteningScale: Math.max(0.65, Math.min(1.75, 0.75 + oxytocin * 0.7 + endorphins * 0.4)),
-      curiosityPlayfulnessScale: Math.max(0.6, Math.min(1.6, 0.65 + dopamine * 0.7 + endorphins * 0.25)),
+      vigilanceGainScale: Math.max(
+        0.7,
+        Math.min(
+          1.75,
+          1.0 + (cortisol - 0.2) * 0.65 + (0.65 - serotonin) * 0.45 + (adrenaline - 0.15) * 0.5,
+        ),
+      ),
+      repairSofteningScale: Math.max(
+        0.65,
+        Math.min(1.75, 0.75 + oxytocin * 0.7 + endorphins * 0.4),
+      ),
+      curiosityPlayfulnessScale: Math.max(
+        0.6,
+        Math.min(1.6, 0.65 + dopamine * 0.7 + endorphins * 0.25),
+      ),
       volatilityScale: Math.max(0.7, Math.min(1.65, 1.0 + (0.65 - serotonin) * 0.9)),
       boredomBias: dopamine < 0.35 ? round3((0.35 - dopamine) * 2.2) : 0,
       acuteStartleScale: Math.round(clamp(0.85 + adrenaline * 0.9, 0.8, 1.75) * 1000) / 1000,
@@ -1068,7 +1198,9 @@ export class NeuromodulatorDriveEngine {
 
   public getHabituationSummary(): HabituationSummary {
     const all = Array.from(this.habituation.values());
-    const habituatedCount = all.filter((r) => r.kind === 'harmless' && r.salienceMultiplier < 0.7).length;
+    const habituatedCount = all.filter(
+      (r) => r.kind === 'harmless' && r.salienceMultiplier < 0.7,
+    ).length;
     const sensitized = all
       .filter((r) => r.kind === 'annoyance' && r.salienceMultiplier > 1.05)
       .sort((a, b) => b.compoundedIrritation - a.compoundedIrritation);

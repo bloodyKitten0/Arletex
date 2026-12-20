@@ -80,8 +80,7 @@ export class AutonomousAgencyService {
     const stepLabel =
       project.steps[project.currentStepIndex] ?? `Continued work on ${project.topic}`;
     const note =
-      noteText?.trim() ||
-      `Worked autonomously on "${stepLabel}" driven by ${dominantDrive}.`;
+      noteText?.trim() || `Worked autonomously on "${stepLabel}" driven by ${dominantDrive}.`;
     return this.independentProjectEngine.advanceStep(project.id, note);
   }
 
@@ -389,7 +388,8 @@ export class AutonomousAgencyService {
               existingSelfGoals[0] ||
               this._apeService.generateGoalFromCuriosity({
                 curiosityTheme: 'Autonomous epistemic synthesis',
-                epistemicGap: 'Connect recent conversational patterns and consolidate open questions',
+                epistemicGap:
+                  'Connect recent conversational patterns and consolidate open questions',
                 initialPriority: Math.min(0.92, 0.55 + curiosity * 0.35),
               });
             const proposed = this._apeService.personalProjectService.proposeProject({

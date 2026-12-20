@@ -79,15 +79,15 @@ Configuration can be set via environment variables or modified at runtime via RE
 
 ### Environment Variables
 
-| Variable                     | Description                                       | Default                               |
-| ---------------------------- | ------------------------------------------------- | ------------------------------------- |
-| `ARLETEX_INFERENCE_PROVIDER` | Active primary provider: `llama.cpp` or `colibri` | `llama.cpp`                           |
-| `LLAMA_SERVER_URL`           | llama.cpp HTTP daemon endpoint                    | `http://127.0.0.1:8080`               |
-| `LLAMA_MODEL_ID`             | Model identifier passed to llama-server           | `Arle-9B-Q4_K_M`                      |
-| `COLIBRI_SERVER_URL`         | Colibri OpenAI-compatible daemon endpoint         | `http://127.0.0.1:8000`               |
-| `COLIBRI_MODEL_ID`           | Model identifier passed to Colibri                | `qwen3.6-colibri`                     |
-| `ARLETEX_INFERENCE_FALLBACK` | Automatic failover to secondary provider          | `true`                                |
-| `SPECIALISTS_SERVER_URL`     | Python specialists HTTP daemon endpoint           | `http://127.0.0.1:39282`              |
+| Variable                     | Description                                       | Default                  |
+| ---------------------------- | ------------------------------------------------- | ------------------------ |
+| `ARLETEX_INFERENCE_PROVIDER` | Active primary provider: `llama.cpp` or `colibri` | `llama.cpp`              |
+| `LLAMA_SERVER_URL`           | llama.cpp HTTP daemon endpoint                    | `http://127.0.0.1:8080`  |
+| `LLAMA_MODEL_ID`             | Model identifier passed to llama-server           | `Arle-9B-Q4_K_M`         |
+| `COLIBRI_SERVER_URL`         | Colibri OpenAI-compatible daemon endpoint         | `http://127.0.0.1:8000`  |
+| `COLIBRI_MODEL_ID`           | Model identifier passed to Colibri                | `qwen3.6-colibri`        |
+| `ARLETEX_INFERENCE_FALLBACK` | Automatic failover to secondary provider          | `true`                   |
+| `SPECIALISTS_SERVER_URL`     | Python specialists HTTP daemon endpoint           | `http://127.0.0.1:39282` |
 
 ### Runtime Switching (Zero Restart)
 

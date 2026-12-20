@@ -2,11 +2,7 @@ import crypto from 'node:crypto';
 import type { ApeService } from '../apeService.js';
 
 export type InnerStreamKind =
-  | 'state_tick'
-  | 'inner_thought'
-  | 'existential_drift'
-  | 'project_note'
-  | 'ambient_observation';
+  'state_tick' | 'inner_thought' | 'existential_drift' | 'project_note' | 'ambient_observation';
 
 export interface InnerStreamEntry {
   id: string;

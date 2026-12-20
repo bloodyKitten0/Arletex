@@ -157,7 +157,8 @@ export class OpenLoopAgendaEngine {
       kind: params.kind,
       summary: cleanSummary,
       priority: Math.max(0.2, Math.min(1, params.priority ?? 0.62)),
-      decayRatePerHour: params.decayRatePerHour ?? (params.kind === 'existential_question' ? 0.008 : 0.025),
+      decayRatePerHour:
+        params.decayRatePerHour ?? (params.kind === 'existential_question' ? 0.008 : 0.025),
       status: 'active',
       sourceContext: params.sourceContext?.slice(0, 160) ?? null,
       createdAt: nowIso,
@@ -185,7 +186,10 @@ export class OpenLoopAgendaEngine {
     if (elapsedHours <= 0) return;
     for (const loop of this.loops.values()) {
       if (loop.status !== 'active') continue;
-      loop.priority = Math.max(0, Math.round((loop.priority - loop.decayRatePerHour * elapsedHours) * 1000) / 1000);
+      loop.priority = Math.max(
+        0,
+        Math.round((loop.priority - loop.decayRatePerHour * elapsedHours) * 1000) / 1000,
+      );
       loop.lastTouchedAt = nowIso;
       if (loop.priority < MIN_PRIORITY_ACTIVE) {
         loop.status = 'faded';
@@ -247,7 +251,9 @@ export class OpenLoopAgendaEngine {
     if (
       topLoop.priority >= 0.72 &&
       params.userMessage.trim().split(/\s+/).length <= 12 &&
-      (params.cortisol >= 0.45 || topLoop.kind === 'lingering_friction' || topLoop.kind === 'user_promise')
+      (params.cortisol >= 0.45 ||
+        topLoop.kind === 'lingering_friction' ||
+        topLoop.kind === 'user_promise')
     ) {
       return {
         mode: 'brief_and_pivot',

@@ -185,9 +185,8 @@ export class IndependentProjectEngine {
   }
 
   public getProject(id: string): IndependentProject | null {
-    const row = this.db
-      .prepare('SELECT * FROM arle_independent_projects WHERE id = ?')
-      .get(id) as Record<string, any> | undefined;
+    const row = this.db.prepare('SELECT * FROM arle_independent_projects WHERE id = ?').get(id) as
+      Record<string, any> | undefined;
     return row ? this.mapRow(row) : null;
   }
 
@@ -220,9 +219,7 @@ export class IndependentProjectEngine {
     const existing = this.getActiveProject();
     if (existing) return existing;
 
-    const seed =
-      DEFAULT_PROJECT_SEEDS[dominantDrive] ??
-      DEFAULT_PROJECT_SEEDS['curiosity']!;
+    const seed = DEFAULT_PROJECT_SEEDS[dominantDrive] ?? DEFAULT_PROJECT_SEEDS['curiosity']!;
     return this.startProject({
       title: seed.title,
       topic: seed.topic,

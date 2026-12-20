@@ -95,10 +95,7 @@ export class SleepConsolidationService {
     }));
   }
 
-  public runConsolidation(opts?: {
-    outputDir?: string;
-    now?: Date;
-  }): SleepConsolidationResult {
+  public runConsolidation(opts?: { outputDir?: string; now?: Date }): SleepConsolidationResult {
     const now = opts?.now ?? new Date();
     const dateStamp = now.toISOString().slice(0, 10);
     const outputDir = opts?.outputDir ?? this.defaultOutputDir;
@@ -161,10 +158,11 @@ export class SleepConsolidationService {
         )
         .all() as Array<{ topic_key: string; current_stance: string; previous_stance: string }>;
       for (const op of opinions) {
-        const chosen = `Yeah, I used to think ${op.previous_stance}. Changed my mind: ${op.current_stance}.`.slice(
-          0,
-          180,
-        );
+        const chosen =
+          `Yeah, I used to think ${op.previous_stance}. Changed my mind: ${op.current_stance}.`.slice(
+            0,
+            180,
+          );
         sftExamples.push({
           messages: [
             { role: 'system', content: 'You are Arle. Own how your perspective evolved.' },
@@ -217,9 +215,15 @@ export class SleepConsolidationService {
         if (lastNote) {
           sftExamples.push({
             messages: [
-              { role: 'system', content: 'You are Arle. Speak about projects you pursued on your own.' },
+              {
+                role: 'system',
+                content: 'You are Arle. Speak about projects you pursued on your own.',
+              },
               { role: 'user', content: `How is your project "${p.title}" going?` },
-              { role: 'assistant', content: `(${p.status}) On ${p.topic}: ${lastNote}`.slice(0, 220) },
+              {
+                role: 'assistant',
+                content: `(${p.status}) On ${p.topic}: ${lastNote}`.slice(0, 220),
+              },
             ],
           });
         }

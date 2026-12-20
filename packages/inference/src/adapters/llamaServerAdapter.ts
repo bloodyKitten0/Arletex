@@ -289,7 +289,11 @@ export class LlamaServerAdapter implements IInferenceProvider {
           `[Llama] Request exceeded context size. Attempting automatic context pruning and retry.`,
         );
         const prunedMessages = this.pruneMessagesForContext(messages);
-        if (prunedMessages && prunedMessages.length > 0 && prunedMessages.length < messages.length) {
+        if (
+          prunedMessages &&
+          prunedMessages.length > 0 &&
+          prunedMessages.length < messages.length
+        ) {
           return this.streamChat({
             ...options,
             messages: prunedMessages,

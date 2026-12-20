@@ -282,7 +282,8 @@ describe('Embodied Screen Reading, Mouse/Keyboard Agency & Cross-Chat Memory', (
       expect(cleaned).toBe('Welcome back, Proof.  Here is our space.');
 
       // Case 5: AudioPerceptionService parses media metadata and transcribes
-      const audioMod = await import('../apps/desktop/src/backend/perception/audioPerceptionService.js');
+      const audioMod =
+        await import('../apps/desktop/src/backend/perception/audioPerceptionService.js');
       expect(audioMod.defaultAudioPerception).toBeDefined();
       const media = await audioMod.defaultAudioPerception.getMprisMediaMetadata();
       // Returns either object with title or null without throwing

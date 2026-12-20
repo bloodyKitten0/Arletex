@@ -142,10 +142,58 @@ export function ensureIdentityAnswer(
 // ---------------------------------------------------------------------------
 
 const FILLER = new Set([
-  'a', 'an', 'the', 'is', 'am', 'are', 'was', 'were', 'be', 'to', 'of', 'in', 'on', 'at', 'for',
-  'with', 'by', 'and', 'or', 'but', 'that', 'this', 'it', 'its', 'i', 'you', 'we', 'they', 'he',
-  'she', 'my', 'your', 'our', 'just', 'very', 'so', 'do', 'does', 'did', 'dont', "don't", 'not',
-  'me', 'what', 'how', 'if', 'then', 'now', 'yeah', 'ok', 'okay', 'well',
+  'a',
+  'an',
+  'the',
+  'is',
+  'am',
+  'are',
+  'was',
+  'were',
+  'be',
+  'to',
+  'of',
+  'in',
+  'on',
+  'at',
+  'for',
+  'with',
+  'by',
+  'and',
+  'or',
+  'but',
+  'that',
+  'this',
+  'it',
+  'its',
+  'i',
+  'you',
+  'we',
+  'they',
+  'he',
+  'she',
+  'my',
+  'your',
+  'our',
+  'just',
+  'very',
+  'so',
+  'do',
+  'does',
+  'did',
+  'dont',
+  "don't",
+  'not',
+  'me',
+  'what',
+  'how',
+  'if',
+  'then',
+  'now',
+  'yeah',
+  'ok',
+  'okay',
+  'well',
 ]);
 
 function tokenize(text: string): string[] {
@@ -318,7 +366,8 @@ export function applyRollingRepetitionGuard(
   return out;
 }
 
-const ZERO_EFFORT_RE = /^(?:k|kk|ok|okay|hmm+|hm+|\.{2,}|…|\?+|meh|sure|yep|yup|nah|idk|brb|cool|nice|alright|-+)$/i;
+const ZERO_EFFORT_RE =
+  /^(?:k|kk|ok|okay|hmm+|hm+|\.{2,}|…|\?+|meh|sure|yep|yup|nah|idk|brb|cool|nice|alright|-+)$/i;
 
 export function isZeroEffortInput(userMessage: string): boolean {
   const clean = (userMessage || '').trim();

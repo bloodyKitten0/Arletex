@@ -180,7 +180,11 @@ export class MemoryIntegrityGuard {
         });
         if (parsed.sha256 === expected) {
           // Verify prevHash link against preceding snapshot when sequence > 1
-          if (parsed.sequence > 1 && typeof parsed.prevHash === 'string' && parsed.prevHash !== 'GENESIS') {
+          if (
+            parsed.sequence > 1 &&
+            typeof parsed.prevHash === 'string' &&
+            parsed.prevHash !== 'GENESIS'
+          ) {
             const prevName = `vault_v${String(parsed.sequence - 1).padStart(5, '0')}.json`;
             const prevCandidate = [
               path.join(this.vaultDir, prevName),
@@ -188,7 +192,9 @@ export class MemoryIntegrityGuard {
             ].find((p) => fs.existsSync(p));
             if (prevCandidate) {
               try {
-                const prevSnap = JSON.parse(fs.readFileSync(prevCandidate, 'utf-8')) as MemoryVaultSnapshot;
+                const prevSnap = JSON.parse(
+                  fs.readFileSync(prevCandidate, 'utf-8'),
+                ) as MemoryVaultSnapshot;
                 if (prevSnap?.sha256 && prevSnap.sha256 !== parsed.prevHash) {
                   continue; // Hash chain broken — try earlier verified snapshot / mirror
                 }
@@ -325,7 +331,10 @@ export class MemoryIntegrityGuard {
   public verifyAndRestoreIfWiped(): IntegrityCheckResult {
     const currentCount = this.getActiveMemoryCount();
     const verified = this.readVerifiedLatestSnapshot();
-    const expectedMin = Math.max(this.lastHealthyMemoryCount, verified?.snapshot.memoriesCount ?? 0);
+    const expectedMin = Math.max(
+      this.lastHealthyMemoryCount,
+      verified?.snapshot.memoriesCount ?? 0,
+    );
 
     const isSuddenWipe =
       expectedMin >= 3 && (currentCount === 0 || currentCount < Math.floor(expectedMin * 0.5));

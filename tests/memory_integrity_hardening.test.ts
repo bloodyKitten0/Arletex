@@ -64,7 +64,9 @@ describe('MemoryIntegrityGuard (Prevention + Cryptographic Versioned Vault)', ()
     // Simulate privileged external attacker dropping trigger and deleting all rows
     db.exec('DROP TRIGGER IF EXISTS prevent_unauthorized_memory_delete;');
     db.prepare('DELETE FROM memories').run();
-    expect((db.prepare('SELECT COUNT(*) AS cnt FROM memories').get() as { cnt: number }).cnt).toBe(0);
+    expect((db.prepare('SELECT COUNT(*) AS cnt FROM memories').get() as { cnt: number }).cnt).toBe(
+      0,
+    );
 
     // Guard rejects tampered local snapshot and atomically restores from verified mirror
     const res = guard.verifyAndRestoreIfWiped();
@@ -81,7 +83,9 @@ describe('MemoryIntegrityGuard (Prevention + Cryptographic Versioned Vault)', ()
     const token = guard.authorizeDestructiveOperation('approved_test_cleanup');
     expect(token).toMatch(/^auth_/);
     db.prepare('DELETE FROM memories WHERE id = ?').run('mem_1');
-    expect((db.prepare('SELECT COUNT(*) AS cnt FROM memories').get() as { cnt: number }).cnt).toBe(4);
+    expect((db.prepare('SELECT COUNT(*) AS cnt FROM memories').get() as { cnt: number }).cnt).toBe(
+      4,
+    );
 
     guard.revokeDestructiveAuthorization();
     expect(() => db.prepare('DELETE FROM memories').run()).toThrow(/ARLETEX_MEMORY_PROTECTION/);

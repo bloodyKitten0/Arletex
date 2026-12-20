@@ -13,9 +13,40 @@ export interface EmergentHabitRecord {
 }
 
 const STOP = new Set([
-  'the', 'and', 'for', 'with', 'that', 'this', 'you', 'your', 'just', 'like', 'about', 'what',
-  'have', 'from', 'they', 'been', 'will', 'would', 'there', 'here', 'yeah', 'okay', 'hello',
-  'hey', 'hi', 'good', 'well', 'know', 'want', 'think', 'need', 'really', 'right', 'going',
+  'the',
+  'and',
+  'for',
+  'with',
+  'that',
+  'this',
+  'you',
+  'your',
+  'just',
+  'like',
+  'about',
+  'what',
+  'have',
+  'from',
+  'they',
+  'been',
+  'will',
+  'would',
+  'there',
+  'here',
+  'yeah',
+  'okay',
+  'hello',
+  'hey',
+  'hi',
+  'good',
+  'well',
+  'know',
+  'want',
+  'think',
+  'need',
+  'really',
+  'right',
+  'going',
 ]);
 
 function extractTopicKey(text: string): string | null {
@@ -63,7 +94,9 @@ export class EmergentHabitsEngine {
     if (!this.db || typeof this.db.prepare !== 'function') return;
     try {
       const rows = this.db
-        .prepare(`SELECT id, kind, key, strength, use_count, last_used_at, created_at FROM arle_emergent_habits`)
+        .prepare(
+          `SELECT id, kind, key, strength, use_count, last_used_at, created_at FROM arle_emergent_habits`,
+        )
         .all();
       for (const r of rows || []) {
         const rec: EmergentHabitRecord = {
@@ -110,7 +143,10 @@ export class EmergentHabitsEngine {
     }
   }
 
-  public observeTopic(userMessage: string, nowIso = new Date().toISOString()): EmergentHabitRecord | null {
+  public observeTopic(
+    userMessage: string,
+    nowIso = new Date().toISOString(),
+  ): EmergentHabitRecord | null {
     const key = extractTopicKey(userMessage);
     if (!key) return null;
     const mk = this.mapKey('saturated_topic', key);
@@ -161,7 +197,11 @@ export class EmergentHabitsEngine {
     return { ...rec };
   }
 
-  public recordAttitudeShift(key: string, strength = 0.65, nowIso = new Date().toISOString()): EmergentHabitRecord {
+  public recordAttitudeShift(
+    key: string,
+    strength = 0.65,
+    nowIso = new Date().toISOString(),
+  ): EmergentHabitRecord {
     const clean = key.trim().toLowerCase().slice(0, 80);
     const mk = this.mapKey('attitude_shift', clean);
     const existing = this.habits.get(mk);
@@ -190,7 +230,8 @@ export class EmergentHabitsEngine {
   public applyTimeDecay(elapsedHours: number): void {
     if (elapsedHours <= 0) return;
     for (const rec of Array.from(this.habits.values())) {
-      const rate = rec.kind === 'inside_joke' ? 0.015 : rec.kind === 'saturated_topic' ? 0.03 : 0.005;
+      const rate =
+        rec.kind === 'inside_joke' ? 0.015 : rec.kind === 'saturated_topic' ? 0.03 : 0.005;
       rec.strength = Math.round((rec.strength - rate * elapsedHours) * 1000) / 1000;
       if (rec.strength < 0.12) {
         this.remove(rec);

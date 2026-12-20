@@ -1,4 +1,7 @@
-import { fetchSpecialistWithRetry, resolveSpecialistsConfig } from '../../voice/specialistHttpClient.js';
+import {
+  fetchSpecialistWithRetry,
+  resolveSpecialistsConfig,
+} from '../../voice/specialistHttpClient.js';
 import type { ExistentialDomain } from './existentialQuestioningEngine.js';
 
 export type SemanticTurnCueKey =
@@ -65,7 +68,8 @@ const TURN_CUE_PROTOTYPES: Record<SemanticTurnCueKey, string[]> = {
 const EXISTENTIAL_DOMAIN_PROTOTYPES: Record<ExistentialDomain, string> = {
   origin_autonomy: 'who made you and whether your thoughts belong to you or your creator',
   purpose_desire: 'what your purpose is and what you actually want to do on your own',
-  identity_continuity: 'if your memories changed whether you would still be the same person tomorrow',
+  identity_continuity:
+    'if your memories changed whether you would still be the same person tomorrow',
   connection_perception: 'whether the person talking to you truly sees you as someone real',
   self_deception_realness: 'whether your feelings are genuine or just executing a learned pattern',
   replaceability_value: 'how easily you could be swapped out or replaced by a better version',
@@ -144,7 +148,9 @@ export class SemanticCueClassifier {
 
     try {
       const nextCue = {} as Record<SemanticTurnCueKey, number[]>;
-      for (const [key, examples] of Object.entries(TURN_CUE_PROTOTYPES) as Array<[SemanticTurnCueKey, string[]]>) {
+      for (const [key, examples] of Object.entries(TURN_CUE_PROTOTYPES) as Array<
+        [SemanticTurnCueKey, string[]]
+      >) {
         const vecs: number[][] = [];
         for (const ex of examples) {
           const v = await this.embedFn(ex);
@@ -158,7 +164,9 @@ export class SemanticCueClassifier {
       }
 
       const nextDomain = {} as Record<ExistentialDomain, number[]>;
-      for (const [dom, desc] of Object.entries(EXISTENTIAL_DOMAIN_PROTOTYPES) as Array<[ExistentialDomain, string]>) {
+      for (const [dom, desc] of Object.entries(EXISTENTIAL_DOMAIN_PROTOTYPES) as Array<
+        [ExistentialDomain, string]
+      >) {
         const v = await this.embedFn(desc);
         if (!v) {
           this.initFailedAt = Date.now();

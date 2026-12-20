@@ -252,7 +252,9 @@ export const LearnTopicModal: React.FC<LearnTopicModalProps> = ({
         {isLearning && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span style={{ fontSize: isHuman ? '14px' : '13px', color: textPrimary, fontWeight: 600 }}>
+              <span
+                style={{ fontSize: isHuman ? '14px' : '13px', color: textPrimary, fontWeight: 600 }}
+              >
                 {isHuman ? `Assimilating "${topic}"` : `Assimilating: ${topic}`}
               </span>
               <span style={{ fontSize: isHuman ? '14px' : '13px', color: accent, fontWeight: 700 }}>
@@ -309,7 +311,9 @@ export const LearnTopicModal: React.FC<LearnTopicModalProps> = ({
               )}
             </div>
             {isHuman && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '12px' }}>
+              <div
+                style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '12px' }}
+              >
                 {PIPELINE_STAGES.map((stage, idx) => {
                   const currentProg = progress?.progress || 10;
                   const isDone = currentProg >= stage.threshold;
@@ -323,11 +327,7 @@ export const LearnTopicModal: React.FC<LearnTopicModalProps> = ({
                         display: 'flex',
                         alignItems: 'center',
                         gap: '8px',
-                        color: isDone
-                          ? 'var(--human-accent-sage)'
-                          : isCurrent
-                            ? accent
-                            : textMuted,
+                        color: isDone ? 'var(--human-accent-sage)' : isCurrent ? accent : textMuted,
                         fontWeight: isCurrent || isDone ? 500 : 400,
                       }}
                     >
@@ -370,7 +370,14 @@ export const LearnTopicModal: React.FC<LearnTopicModalProps> = ({
                 <div style={{ fontSize: '15px', fontWeight: 600, color: textPrimary }}>
                   {isHuman ? 'Knowledge Permanently Assimilated' : 'Topic Successfully Ingested'}
                 </div>
-                <p style={{ fontSize: '13px', color: textSecondary, maxWidth: '420px', lineHeight: '1.6' }}>
+                <p
+                  style={{
+                    fontSize: '13px',
+                    color: textSecondary,
+                    maxWidth: '420px',
+                    lineHeight: '1.6',
+                  }}
+                >
                   Indexed {result.chunksCount} chunks into SQLite external knowledge and created a
                   persistent semantic memory record.
                 </p>
@@ -456,7 +463,10 @@ export const LearnTopicModal: React.FC<LearnTopicModalProps> = ({
 
         {/* Input Form */}
         {!isLearning && !result && (
-          <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <form
+            onSubmit={handleSubmit}
+            style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}
+          >
             <div>
               <label
                 style={{
@@ -590,7 +600,12 @@ export const LearnTopicModal: React.FC<LearnTopicModalProps> = ({
                     id="learn-modal-web-research"
                     checked={autonomousWebResearch}
                     onChange={(e) => setAutonomousWebResearch(e.target.checked)}
-                    style={{ accentColor: '#e07a5f', width: '16px', height: '16px', cursor: 'pointer' }}
+                    style={{
+                      accentColor: '#e07a5f',
+                      width: '16px',
+                      height: '16px',
+                      cursor: 'pointer',
+                    }}
                   />
                   <label
                     htmlFor="learn-modal-web-research"
@@ -612,7 +627,9 @@ export const LearnTopicModal: React.FC<LearnTopicModalProps> = ({
                   marginBottom: '6px',
                 }}
               >
-                {isHuman ? 'Source Material / Notes (Optional)' : 'Raw Notes / Source Text (Optional)'}
+                {isHuman
+                  ? 'Source Material / Notes (Optional)'
+                  : 'Raw Notes / Source Text (Optional)'}
               </label>
               <textarea
                 rows={4}
@@ -633,7 +650,9 @@ export const LearnTopicModal: React.FC<LearnTopicModalProps> = ({
               />
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '6px' }}>
+            <div
+              style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '6px' }}
+            >
               <button
                 type="button"
                 onClick={resetAndClose}

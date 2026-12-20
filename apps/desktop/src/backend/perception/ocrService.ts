@@ -84,7 +84,9 @@ export class OcrService {
         ]
           .filter(Boolean)
           .map((r) => path.resolve(r));
-        const realSource = fs.existsSync(sourcePath) ? fs.realpathSync(sourcePath) : path.resolve(sourcePath);
+        const realSource = fs.existsSync(sourcePath)
+          ? fs.realpathSync(sourcePath)
+          : path.resolve(sourcePath);
         const isAllowed = allowedRoots.some(
           (root) => realSource === root || realSource.startsWith(root + path.sep),
         );

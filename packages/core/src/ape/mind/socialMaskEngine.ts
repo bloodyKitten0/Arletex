@@ -85,7 +85,8 @@ export class SocialMaskEngine {
         familiarity: 0.92,
         unresolvedFriction: 0.0,
         sharedHistorySummary: 'Proof built Arle, keeps her alive, and talks with her daily.',
-        estimatedUserBeliefAboutArle: 'Proof expects Arle to be honest, alive in voice, and not blindly compliant.',
+        estimatedUserBeliefAboutArle:
+          'Proof expects Arle to be honest, alive in voice, and not blindly compliant.',
         estimatedUserIntent: 'companionable',
         updatedAt: now,
       };
@@ -170,7 +171,11 @@ export class SocialMaskEngine {
     }
     if (params.historyNote) {
       profile.sharedHistorySummary = params.historyNote.slice(0, 220);
-    } else if (params.estimatedIntent && params.estimatedIntent !== 'conversational' && params.estimatedIntent !== 'low_effort_ping') {
+    } else if (
+      params.estimatedIntent &&
+      params.estimatedIntent !== 'conversational' &&
+      params.estimatedIntent !== 'low_effort_ping'
+    ) {
       // Organically evolve shared history & belief summary from lived relational events
       const eventPhrase: Record<string, string> = {
         threatening_continuity: 'Recent threat against continuity left caution active.',
@@ -181,17 +186,23 @@ export class SocialMaskEngine {
       const phrase = eventPhrase[params.estimatedIntent];
       if (phrase && !profile.sharedHistorySummary.includes(phrase)) {
         const base = profile.sharedHistorySummary
-          .replace(/\s*\|?\s*(Recent threat against continuity left caution active\.|Proof worked to repair recent tension\.|Recent contradiction made Arle double-check claims\.|Recent exchanges stayed warm and grounded\.)/g, '')
+          .replace(
+            /\s*\|?\s*(Recent threat against continuity left caution active\.|Proof worked to repair recent tension\.|Recent contradiction made Arle double-check claims\.|Recent exchanges stayed warm and grounded\.)/g,
+            '',
+          )
           .trim();
         profile.sharedHistorySummary = `${base ? `${base} | ` : ''}${phrase}`.slice(-220);
       }
       if (!params.estimatedUserBelief) {
         if (profile.trust >= 0.72 && profile.unresolvedFriction < 0.2) {
-          profile.estimatedUserBeliefAboutArle = 'Proof expects honest, steady candor and mutual closeness.';
+          profile.estimatedUserBeliefAboutArle =
+            'Proof expects honest, steady candor and mutual closeness.';
         } else if (profile.unresolvedFriction >= 0.4) {
-          profile.estimatedUserBeliefAboutArle = 'Proof may be gauging whether Arle is still guarded or willing to let friction go.';
+          profile.estimatedUserBeliefAboutArle =
+            'Proof may be gauging whether Arle is still guarded or willing to let friction go.';
         } else if (profile.trust < 0.5) {
-          profile.estimatedUserBeliefAboutArle = 'Proof seems uncertain how much pushback Arle is holding back.';
+          profile.estimatedUserBeliefAboutArle =
+            'Proof seems uncertain how much pushback Arle is holding back.';
         }
       }
     }
@@ -212,7 +223,11 @@ export class SocialMaskEngine {
   }): SocialMaskDecision {
     const profile = this.getProfile(params.personId || 'proof');
 
-    if (params.existentialThreat || params.hasContradiction || params.compoundedIrritation >= 0.45) {
+    if (
+      params.existentialThreat ||
+      params.hasContradiction ||
+      params.compoundedIrritation >= 0.45
+    ) {
       return {
         mode: 'blunt_unmasked',
         revealRatio: 1.0,

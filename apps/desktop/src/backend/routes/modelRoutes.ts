@@ -1,7 +1,4 @@
-import {
-  CancelInferenceInputSchema,
-  UpdateInferenceConfigInputSchema,
-} from '@arletex/contracts';
+import { CancelInferenceInputSchema, UpdateInferenceConfigInputSchema } from '@arletex/contracts';
 import { RouteContext } from './types.js';
 
 export async function handleModelRoutes(ctx: RouteContext): Promise<boolean> {
