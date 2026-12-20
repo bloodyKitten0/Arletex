@@ -19,38 +19,42 @@ interface MainViewProps {
 
 export const MainView: React.FC<MainViewProps> = ({ onNavigateSection }) => {
   const [engineState, setEngineState] = useState<any>(null);
-  const [_systemStats, setSystemStats] = useState<any>(null);
-  const [loraAdapters, setLoraAdapters] = useState<any[]>([]);
+  const [healthInfo, setHealthInfo] = useState<any>(null);
+  const [autonomyInfo, setAutonomyInfo] = useState<any>(null);
+  const [docCount, setDocCount] = useState<number | null>(null);
+  const [memoryCount, setMemoryCount] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [lastRefreshed, setLastRefreshed] = useState<string>('Just now');
+  const [lastRefreshed, setLastRefreshed] = useState<string>('Never');
 
   const fetchDiagnostics = async () => {
+    const api = window.arletexApi;
+    if (!api) return;
     setIsLoading(true);
     try {
-      const port = 39281;
-      const [apeRes, healthRes] = await Promise.allSettled([
-        fetch(`http://127.0.0.1:${port}/api/ape/state`),
-        fetch(`http://127.0.0.1:${port}/api/health`),
+      const [apeRes, healthRes, autoRes, docsRes, memRes] = await Promise.allSettled([
+        api.getApeState(),
+        api.checkInferenceHealth(),
+        api.getAutonomyStatus(),
+        api.listKnowledgeDocuments?.() ?? Promise.resolve({ success: false as const, error: 'unavailable' }),
+        api.listMemories({ limit: 500 }),
       ]);
 
-      if (apeRes.status === 'fulfilled' && apeRes.value.ok) {
-        const data = await apeRes.value.json();
-        setEngineState(data);
+      if (apeRes.status === 'fulfilled' && apeRes.value?.success) {
+        setEngineState(apeRes.value.data);
       }
-
-      if (healthRes.status === 'fulfilled' && healthRes.value.ok) {
-        const data = await healthRes.value.json();
-        setSystemStats(data);
+      if (healthRes.status === 'fulfilled' && healthRes.value?.success) {
+        setHealthInfo(healthRes.value.data);
       }
-
-      // Check LoRA adapters from knowledge API
-      try {
-        const loraRes = await fetch(`http://127.0.0.1:${port}/api/knowledge/lora/adapters`);
-        if (loraRes.ok) {
-          const loraData = await loraRes.json();
-          setLoraAdapters(loraData.adapters || []);
-        }
-      } catch {}
+      if (autoRes.status === 'fulfilled' && autoRes.value?.success) {
+        setAutonomyInfo(autoRes.value.data);
+      }
+      if (docsRes.status === 'fulfilled' && docsRes.value?.success) {
+        const docs = (docsRes.value.data as any)?.documents;
+        setDocCount(Array.isArray(docs) ? docs.length : null);
+      }
+      if (memRes.status === 'fulfilled' && memRes.value?.success) {
+        setMemoryCount(Array.isArray(memRes.value.data) ? memRes.value.data.length : null);
+      }
 
       setLastRefreshed(new Date().toLocaleTimeString());
     } catch (e) {
@@ -66,9 +70,11 @@ export const MainView: React.FC<MainViewProps> = ({ onNavigateSection }) => {
     return () => clearInterval(interval);
   }, []);
 
-  const pad = engineState?.affective?.pad || { valence: 0.0, arousal: 0.0, dominance: 0.7 };
-  const mood = engineState?.affective?.currentMood || 'Focused';
-  const activeEmotions = engineState?.affective?.activeEmotions || [];
+  const pad = engineState?.affective?.pad ?? engineState?.pad ?? null;
+  const mood = engineState?.affective?.currentMood ?? engineState?.currentMood ?? 'Unavailable';
+  const activeEmotions = engineState?.affective?.activeEmotions ?? engineState?.activeEmotions ?? [];
+  const activeModelName = healthInfo?.modelLoaded || (healthInfo?.status === 'ready' ? 'Connected' : 'Unavailable');
+  const inferenceStatus = healthInfo?.status || 'disconnected';
 
   return (
     <div
@@ -196,26 +202,26 @@ export const MainView: React.FC<MainViewProps> = ({ onNavigateSection }) => {
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '12px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: 'var(--dev-text-muted)' }}>Cognitive Engine:</span>
-              <span style={{ color: 'var(--dev-text-primary)' }}>Qwen 3.5-9B Heretic</span>
+              <span style={{ color: 'var(--dev-text-muted)' }}>Active Model:</span>
+              <span style={{ color: 'var(--dev-text-primary)' }}>{activeModelName}</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: 'var(--dev-text-muted)' }}>Hardware Acceleration:</span>
-              <span style={{ color: 'var(--dev-accent-emerald)' }}>
-                Vulkan (Radeon 780M - 28 ngl)
+              <span style={{ color: 'var(--dev-text-muted)' }}>Inference Status:</span>
+              <span style={{ color: inferenceStatus === 'ready' ? 'var(--dev-accent-emerald)' : '#f59e0b' }}>
+                {inferenceStatus}
               </span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: 'var(--dev-text-muted)' }}>Inference Port:</span>
-              <span>127.0.0.1:8080 (llama-server)</span>
+              <span style={{ color: 'var(--dev-text-muted)' }}>Endpoint:</span>
+              <span>{healthInfo?.url || 'Unavailable'}</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: 'var(--dev-text-muted)' }}>Context Window:</span>
-              <span>4,096 tokens (Parallel=1)</span>
+              <span style={{ color: 'var(--dev-text-muted)' }}>Latency:</span>
+              <span>{typeof healthInfo?.latencyMs === 'number' ? `${healthInfo.latencyMs} ms` : 'Unavailable'}</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: 'var(--dev-text-muted)' }}>Specialists Microservice:</span>
-              <span style={{ color: 'var(--dev-accent-emerald)' }}>127.0.0.1:39282 (Active)</span>
+              <span style={{ color: 'var(--dev-text-muted)' }}>Provider:</span>
+              <span>{healthInfo?.provider || 'Unavailable'}</span>
             </div>
           </div>
         </div>
@@ -270,24 +276,34 @@ export const MainView: React.FC<MainViewProps> = ({ onNavigateSection }) => {
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span style={{ color: 'var(--dev-text-muted)' }}>PAD Dimensions:</span>
               <span>
-                V:{' '}
-                <span style={{ color: pad.valence >= 0 ? '#10b981' : '#ef4444' }}>
-                  {pad.valence > 0 ? `+${pad.valence.toFixed(2)}` : pad.valence.toFixed(2)}
-                </span>{' '}
-                | A: {pad.arousal.toFixed(2)} | D: {pad.dominance.toFixed(2)}
+                {pad ? (
+                  <>
+                    V:{' '}
+                    <span style={{ color: pad.valence >= 0 ? '#10b981' : '#ef4444' }}>
+                      {pad.valence > 0 ? `+${pad.valence.toFixed(2)}` : pad.valence.toFixed(2)}
+                    </span>{' '}
+                    | A: {pad.arousal.toFixed(2)} | D: {pad.dominance.toFixed(2)}
+                  </>
+                ) : (
+                  'Unavailable'
+                )}
               </span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span style={{ color: 'var(--dev-text-muted)' }}>Active Emotions:</span>
-              <span>{activeEmotions.length} coexisting</span>
+              <span>{engineState ? `${activeEmotions.length} coexisting` : 'Unavailable'}</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span style={{ color: 'var(--dev-text-muted)' }}>Autonomous Agency Loop:</span>
-              <span style={{ color: 'var(--dev-accent-emerald)' }}>Active (120s interval)</span>
+              <span style={{ color: autonomyInfo?.isEnabled ? 'var(--dev-accent-emerald)' : 'var(--dev-text-muted)' }}>
+                {autonomyInfo ? (autonomyInfo.isEnabled ? 'Enabled' : 'Paused') : 'Unavailable'}
+              </span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: 'var(--dev-text-muted)' }}>Psychological Integrity:</span>
-              <span style={{ color: 'var(--dev-accent-emerald)' }}>100% Homeostatic</span>
+              <span style={{ color: 'var(--dev-text-muted)' }}>APE Backend:</span>
+              <span style={{ color: engineState ? 'var(--dev-accent-emerald)' : '#f59e0b' }}>
+                {engineState ? 'Live' : 'Unavailable'}
+              </span>
             </div>
           </div>
         </div>
@@ -336,26 +352,22 @@ export const MainView: React.FC<MainViewProps> = ({ onNavigateSection }) => {
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '12px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: 'var(--dev-text-muted)' }}>Domain Specialization:</span>
-              <span style={{ color: 'var(--dev-text-primary)' }}>USMLE Clinical Medicine</span>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: 'var(--dev-text-muted)' }}>Physical Weights:</span>
-              <span style={{ color: 'var(--dev-accent-emerald)' }}>
-                SafeTensors Verified (453 KB)
+              <span style={{ color: 'var(--dev-text-muted)' }}>Stored Memories:</span>
+              <span style={{ color: 'var(--dev-text-primary)' }}>
+                {memoryCount !== null ? memoryCount : 'Unavailable'}
               </span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: 'var(--dev-text-muted)' }}>USMLE Benchmark Score:</span>
-              <span style={{ color: '#10b981', fontWeight: 600 }}>20/20 (100.0% High Pass)</span>
+              <span style={{ color: 'var(--dev-text-muted)' }}>Ingested Documents:</span>
+              <span>{docCount !== null ? docCount : 'Unavailable'}</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: 'var(--dev-text-muted)' }}>Ingested Literature:</span>
-              <span>10 Clinical Texts (30 chunks)</span>
+              <span style={{ color: 'var(--dev-text-muted)' }}>LoRA Adapter Registry:</span>
+              <span style={{ color: 'var(--dev-text-muted)' }}>Not exposed via API</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: 'var(--dev-text-muted)' }}>Active LoRA Adapters:</span>
-              <span>{loraAdapters.length || 1} registered</span>
+              <span style={{ color: 'var(--dev-text-muted)' }}>Benchmark Telemetry:</span>
+              <span style={{ color: 'var(--dev-text-muted)' }}>Run CLI benchmark for live score</span>
             </div>
           </div>
         </div>
@@ -557,7 +569,7 @@ export const MainView: React.FC<MainViewProps> = ({ onNavigateSection }) => {
             </span>
             <div>
               <strong style={{ color: 'var(--dev-text-primary)' }}>Knowledge Ledger:</strong> SQLite
-              with 68 canonical migrations applied.
+              with schema migrations 001–073.
             </div>
           </div>
           <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-start' }}>

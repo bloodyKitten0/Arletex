@@ -9,7 +9,7 @@ import {
   RiskLevel,
 } from '@arletex/contracts';
 import { ILogger, rootLogger } from '../logger.js';
-import { SUPPORTED_APPLICATIONS } from './safeComputerAgencyService.js';
+import { SUPPORTED_APPLICATIONS } from './interfaces.js';
 
 export interface ActionApprovalToken {
   token: string;
@@ -751,8 +751,11 @@ export class ActionPermissionController {
         }
       }
 
-      // Check explicit forbidden roots
-      for (const forbiddenRoot of this.policy.forbiddenFilesystemPaths) {
+      // Check explicit forbidden roots (canonicalized for OS symlinks like /home -> /var/home)
+      const normalizedForbiddenRoots = ActionPermissionController.normalizeBoundaryRoots(
+        this.policy.forbiddenFilesystemPaths,
+      );
+      for (const forbiddenRoot of normalizedForbiddenRoots) {
         if (ActionPermissionController.isPathContainedInRoot(resolved, forbiddenRoot)) {
           this.logger.warn(`Rejected access to forbidden filesystem root: ${resolved}`);
           return this.recordAuthorization({
@@ -787,7 +790,10 @@ export class ActionPermissionController {
 
       // Check write operations against pre-approved write roots (with path-prefix collision protection)
       if (actionType === 'system_write_file' || actionType === 'write_file') {
-        const isAllowedWrite = this.policy.allowedFilesystemPaths.some((p) =>
+        const normalizedWriteRoots = ActionPermissionController.normalizeBoundaryRoots(
+          this.policy.allowedFilesystemPaths,
+        );
+        const isAllowedWrite = normalizedWriteRoots.some((p) =>
           ActionPermissionController.isPathContainedInRoot(resolved, p),
         );
         if (!isAllowedWrite) {
@@ -809,10 +815,10 @@ export class ActionPermissionController {
         actionType === 'system_list_directory' ||
         actionType === 'list_directory'
       ) {
-        const allowedReadRoots = [
+        const allowedReadRoots = ActionPermissionController.normalizeBoundaryRoots([
           ...this.policy.allowedFilesystemPaths,
           ...this.policy.readOnlyFilesystemPaths,
-        ];
+        ]);
         const isAllowedRead = allowedReadRoots.some((p) =>
           ActionPermissionController.isPathContainedInRoot(resolved, p),
         );
@@ -842,6 +848,13 @@ export class ActionPermissionController {
     if (actionType === 'app_launch' || actionType === 'execute_command') {
       const rawCommand = String(payload.appName || payload.command || payload.app || '').trim();
       const firstWord = rawCommand.split(/\s+/)[0]?.toLowerCase() || '';
+      const normalizedExecutable =
+        !firstWord.includes('..') &&
+        /^\/(?:usr\/local\/bin|usr\/bin|bin|home\/linuxbrew\/\.linuxbrew\/bin)\/[a-z0-9][a-z0-9._+-]*$/i.test(
+          firstWord,
+        )
+          ? firstWord.slice(firstWord.lastIndexOf('/') + 1)
+          : firstWord;
 
       if (/[;&|><$`\\]/.test(rawCommand)) {
         return this.recordAuthorization({
@@ -872,7 +885,11 @@ export class ActionPermissionController {
       }
 
       // Blacklist defense-in-depth check
-      if (!rawCommand || ActionPermissionController.DANGEROUS_COMMANDS.has(firstWord)) {
+      if (
+        !rawCommand ||
+        ActionPermissionController.DANGEROUS_COMMANDS.has(firstWord) ||
+        ActionPermissionController.DANGEROUS_COMMANDS.has(normalizedExecutable)
+      ) {
         return this.recordAuthorization({
           actionId: action.id,
           decision: 'denied',
@@ -886,7 +903,10 @@ export class ActionPermissionController {
       // Positive allowlist check
       const isAllowedApp =
         SUPPORTED_APPLICATIONS.has(firstWord) ||
-        (this.policy.allowedApplications && this.policy.allowedApplications.includes(firstWord));
+        SUPPORTED_APPLICATIONS.has(normalizedExecutable) ||
+        (this.policy.allowedApplications &&
+          (this.policy.allowedApplications.includes(firstWord) ||
+            this.policy.allowedApplications.includes(normalizedExecutable)));
 
       if (!isAllowedApp) {
         return this.recordAuthorization({
@@ -1081,10 +1101,36 @@ export class ActionPermissionController {
     });
   }
 
+  private static normalizeBoundaryRoots(roots: string[]): string[] {
+    const out = new Set<string>();
+    for (const r of roots) {
+      const resolved = path.resolve(r);
+      out.add(resolved);
+      try {
+        let probe = resolved;
+        while (!fs.existsSync(probe) && probe !== path.dirname(probe)) {
+          probe = path.dirname(probe);
+        }
+        if (fs.existsSync(probe)) {
+          const rel = path.relative(probe, resolved);
+          const realProbe = fs.realpathSync(probe);
+          out.add(rel ? path.join(realProbe, rel) : realProbe);
+        }
+      } catch {
+        // Keep unresolved boundary path
+      }
+    }
+    return [...out];
+  }
+
   private checkSymlinkContainment(
     resolvedPath: string,
     allowedRoots: string[],
   ): { safe: boolean; reason?: string } {
+    const normalizedAllowedRoots = ActionPermissionController.normalizeBoundaryRoots(allowedRoots);
+    const normalizedForbiddenRoots = ActionPermissionController.normalizeBoundaryRoots(
+      this.policy.forbiddenFilesystemPaths,
+    );
     try {
       if (fs.existsSync(resolvedPath)) {
         const real = fs.realpathSync(resolvedPath);
@@ -1096,7 +1142,7 @@ export class ActionPermissionController {
             };
           }
         }
-        for (const forbiddenRoot of this.policy.forbiddenFilesystemPaths) {
+        for (const forbiddenRoot of normalizedForbiddenRoots) {
           if (ActionPermissionController.isPathContainedInRoot(real, forbiddenRoot)) {
             return {
               safe: false,
@@ -1104,7 +1150,7 @@ export class ActionPermissionController {
             };
           }
         }
-        const inAllowed = allowedRoots.some((root) =>
+        const inAllowed = normalizedAllowedRoots.some((root) =>
           ActionPermissionController.isPathContainedInRoot(real, root),
         );
         if (!inAllowed) {
@@ -1128,7 +1174,7 @@ export class ActionPermissionController {
               };
             }
           }
-          for (const forbiddenRoot of this.policy.forbiddenFilesystemPaths) {
+          for (const forbiddenRoot of normalizedForbiddenRoots) {
             if (ActionPermissionController.isPathContainedInRoot(realAncestor, forbiddenRoot)) {
               return {
                 safe: false,
@@ -1136,7 +1182,7 @@ export class ActionPermissionController {
               };
             }
           }
-          const inAllowed = allowedRoots.some((root) =>
+          const inAllowed = normalizedAllowedRoots.some((root) =>
             ActionPermissionController.isPathContainedInRoot(realAncestor, root),
           );
           if (!inAllowed) {

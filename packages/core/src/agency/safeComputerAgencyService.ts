@@ -6,34 +6,8 @@ import { ILogger, rootLogger } from '../logger.js';
 import { IComputerProvider } from './interfaces.js';
 import { ActionPermissionController } from './actionPermissionController.js';
 import { ProcessSupervisor } from './processSupervisor.js';
-
-export const SUPPORTED_APPLICATIONS = new Set([
-  'google-chrome',
-  'google-chrome-stable',
-  'chromium',
-  'chromium-browser',
-  'firefox',
-  'steam',
-  'spotify',
-  'xdg-open',
-  'open',
-  'discord',
-  'telegram-desktop',
-  'obs',
-  'gimp',
-  'blender',
-  'gwenview',
-  'haruna',
-  'okular',
-  'kate',
-  'kwrite',
-  'dolphin',
-  'konsole',
-  'vlc',
-  'code',
-  'spectacle',
-  'flatpak',
-]);
+import { SUPPORTED_APPLICATIONS } from './interfaces.js';
+export { SUPPORTED_APPLICATIONS };
 
 export class SafeComputerAgencyService implements IComputerProvider {
   private logger: ILogger;

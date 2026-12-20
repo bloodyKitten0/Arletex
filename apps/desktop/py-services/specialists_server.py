@@ -15,8 +15,16 @@ import tempfile
 import io
 import wave
 import re
+import threading
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from typing import Optional, Dict, Any
+
+# Thread-safe model caches & optional shared-secret auth
+_MODEL_LOCK = threading.Lock()
+_RVC_LOCK = threading.Lock()
+_SPECIALISTS_TOKEN = os.getenv("ARLETEX_SPECIALISTS_TOKEN", "")
+_HUBERT_CACHE: Dict[str, Any] = {"feat": None, "mdl": None, "loaded": False}
+_SUBTEXT_CACHE: Dict[str, Any] = {"tok": None, "mdl": None, "loaded": False}
 
 # Paths to models
 BASE_MODELS_DIR = os.getenv("ARLETEX_SPECIALISTS_DIR", os.path.expanduser("~/models/arle-specialists"))
@@ -30,7 +38,7 @@ RVC_MODEL_PATH = os.path.join(RVC_MODEL_DIR, "arlecchino_500e.pth")
 RVC_INDEX_PATH = os.path.join(RVC_MODEL_DIR, "arlecchino_500e.index")
 default_rmvpe = os.path.expanduser("~/rmvpe.pt")
 RMVPE_PATH = default_rmvpe if os.path.exists(default_rmvpe) else (
-    os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "rmvpe.pt")
+    os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), "rmvpe.pt")
 )
 
 # Guard against EIO / BrokenPipeError if stdout/stderr was attached to a closed terminal
@@ -78,29 +86,36 @@ except Exception:
 
 print(f"[Specialists] Initializing Arletex Specialist Services from {BASE_MODELS_DIR}...")
 
-# 1. Initialize EmbeddingGemma
+# 1. Lazy EmbeddingGemma Loader (eagerly warmed inside run_server so module imports stay instant)
 embedding_model = None
-try:
-    if os.path.exists(EMBEDDING_MODEL_DIR):
-        from sentence_transformers import SentenceTransformer
-        print(f"[Specialists] Loading EmbeddingGemma from {EMBEDDING_MODEL_DIR}...")
-        embedding_model = SentenceTransformer(EMBEDDING_MODEL_DIR)
-        print("[Specialists] EmbeddingGemma 300M loaded successfully.")
-    else:
-        print(f"[Specialists] WARNING: EmbeddingGemma directory not found: {EMBEDDING_MODEL_DIR}")
-except Exception as e:
-    print(f"[Specialists] ERROR: Failed to load EmbeddingGemma: {e}", file=sys.stderr)
+
+def get_embedding_model():
+    global embedding_model
+    with _MODEL_LOCK:
+        if embedding_model is None:
+            try:
+                if os.path.exists(EMBEDDING_MODEL_DIR):
+                    from sentence_transformers import SentenceTransformer
+                    print(f"[Specialists] Loading EmbeddingGemma from {EMBEDDING_MODEL_DIR}...")
+                    embedding_model = SentenceTransformer(EMBEDDING_MODEL_DIR)
+                    print("[Specialists] EmbeddingGemma 300M loaded successfully.")
+                else:
+                    print(f"[Specialists] WARNING: EmbeddingGemma directory not found: {EMBEDDING_MODEL_DIR}")
+            except Exception as e:
+                print(f"[Specialists] ERROR: Failed to load EmbeddingGemma: {e}", file=sys.stderr)
+        return embedding_model
 
 # 2. Lazy Whisper Loader
 whisper_model = None
 def get_whisper():
     global whisper_model
-    if whisper_model is None and os.path.exists(WHISPER_MODEL_DIR):
-        from faster_whisper import WhisperModel
-        print(f"[Specialists] Loading Whisper Small on CPU (int8)...")
-        whisper_model = WhisperModel(WHISPER_MODEL_DIR, device="cpu", compute_type="int8")
-        print("[Specialists] Whisper Small loaded successfully.")
-    return whisper_model
+    with _MODEL_LOCK:
+        if whisper_model is None and os.path.exists(WHISPER_MODEL_DIR):
+            from faster_whisper import WhisperModel
+            print(f"[Specialists] Loading Whisper Small on CPU (int8)...")
+            whisper_model = WhisperModel(WHISPER_MODEL_DIR, device="cpu", compute_type="int8")
+            print("[Specialists] Whisper Small loaded successfully.")
+        return whisper_model
 
 # 3. Lazy Kokoro Loader
 kokoro_pipeline = None
@@ -109,11 +124,11 @@ blended_voice_cache = {}
 ALLOWED_VOICE_REGEX = re.compile(r'^[a-zA-Z0-9_-]+$')
 
 def get_voice_tensor(voice_name: str):
-    if not voice_name:
+    if not voice_name or str(voice_name).strip().lower() in ("default", "auto", "arle", "arlecchino_mature_husky"):
         voice_name = "arlecchino"
     if not ALLOWED_VOICE_REGEX.match(voice_name):
         print(f"[Specialists] Rejected invalid/traversal voice identifier: {voice_name}")
-        return "arlecchino"
+        voice_name = "arlecchino"
     if voice_name in voice_cache:
         return voice_cache[voice_name]
 
@@ -124,6 +139,8 @@ def get_voice_tensor(voice_name: str):
     # Enforce directory containment to prevent path traversal
     if not custom_path.startswith(voices_dir + os.sep) and custom_path != voices_dir:
         print(f"[Specialists] Rejected path traversal voice attempt: {custom_path}")
+        if voice_name != "arlecchino":
+            return get_voice_tensor("arlecchino")
         return "arlecchino"
 
     if os.path.exists(custom_path):
@@ -134,6 +151,20 @@ def get_voice_tensor(voice_name: str):
             return t
         except Exception as e:
             print(f"[Specialists] Voice tensor load error for {voice_name}: {e}")
+
+    # Prevent Kokoro KPipeline from attempting an external HuggingFace lookup for missing local voice tensors
+    if voice_name != "arlecchino":
+        print(f"[Specialists] Local voice '{voice_name}.pt' not found; falling back locally to 'arlecchino'")
+        return get_voice_tensor("arlecchino")
+    fallback_local = os.path.realpath(os.path.join(voices_dir, "bf_emma.pt"))
+    if os.path.exists(fallback_local):
+        try:
+            import torch
+            t = torch.load(fallback_local, weights_only=True)
+            voice_cache["arlecchino"] = t
+            return t
+        except Exception as e:
+            print(f"[Specialists] Fallback voice tensor load error: {e}")
     return voice_name
 
 def get_blended_voice(voice_blend: dict):
@@ -164,7 +195,7 @@ def get_blended_voice(voice_blend: dict):
             else:
                 combined_tensor += v_tensor.float() * norm_weight
         else:
-            return voice_name
+            return get_voice_tensor("arlecchino")
 
     if combined_tensor is not None:
         blended_voice_cache[cache_key] = combined_tensor
@@ -174,36 +205,38 @@ def get_blended_voice(voice_blend: dict):
 
 def get_kokoro():
     global kokoro_pipeline
-    if kokoro_pipeline is None and os.path.exists(KOKORO_MODEL_DIR):
-        try:
-            from kokoro import KPipeline
-            print(f"[Specialists] Initializing Kokoro TTS Pipeline (Arlecchino British mode)...")
-            kokoro_pipeline = KPipeline(lang_code='b')
-            print("[Specialists] Kokoro 82M initialized successfully.")
-        except Exception as e:
-            print(f"[Specialists] Kokoro init note: {e}")
-    return kokoro_pipeline
+    with _MODEL_LOCK:
+        if kokoro_pipeline is None and os.path.exists(KOKORO_MODEL_DIR):
+            try:
+                from kokoro import KPipeline
+                print(f"[Specialists] Initializing Kokoro TTS Pipeline (Arlecchino British mode)...")
+                kokoro_pipeline = KPipeline(lang_code='b')
+                print("[Specialists] Kokoro 82M initialized successfully.")
+            except Exception as e:
+                print(f"[Specialists] Kokoro init note: {e}")
+        return kokoro_pipeline
 
 qwen3_tts_model = None
 
 def get_qwen3_tts():
     global qwen3_tts_model
-    if qwen3_tts_model is None and os.path.exists(QWEN3_TTS_DIR):
-        try:
-            from qwen_tts import Qwen3TTSModel  # type: ignore
-            import torch
-            print(f"[Specialists] Initializing Qwen3-TTS 1.7B VoiceDesign from {QWEN3_TTS_DIR}...")
-            device = "cuda:0" if torch.cuda.is_available() else "cpu"
-            dtype = torch.bfloat16 if torch.cuda.is_available() else torch.float32
-            qwen3_tts_model = Qwen3TTSModel.from_pretrained(
-                QWEN3_TTS_DIR,
-                device_map=device,
-                dtype=dtype,
-            )
-            print("[Specialists] Qwen3-TTS 1.7B VoiceDesign loaded successfully.")
-        except Exception as e:
-            print(f"[Specialists] Qwen3-TTS init note: {e}")
-    return qwen3_tts_model
+    with _MODEL_LOCK:
+        if qwen3_tts_model is None and os.path.exists(QWEN3_TTS_DIR):
+            try:
+                from qwen_tts import Qwen3TTSModel  # type: ignore
+                import torch
+                print(f"[Specialists] Initializing Qwen3-TTS 1.7B VoiceDesign from {QWEN3_TTS_DIR}...")
+                device = "cuda:0" if torch.cuda.is_available() else "cpu"
+                dtype = torch.bfloat16 if torch.cuda.is_available() else torch.float32
+                qwen3_tts_model = Qwen3TTSModel.from_pretrained(
+                    QWEN3_TTS_DIR,
+                    device_map=device,
+                    dtype=dtype,
+                )
+                print("[Specialists] Qwen3-TTS 1.7B VoiceDesign loaded successfully.")
+            except Exception as e:
+                print(f"[Specialists] Qwen3-TTS init note: {e}")
+        return qwen3_tts_model
 
 # Multi-Dimensional Tone Profiles for Dynamic Emotional Adaptation
 # Blends Arlecchino's primary latent tensor with expressive nuances
@@ -616,27 +649,28 @@ def prepare_text_for_kokoro(raw_text: str) -> str:
 rvc_converter = None
 def get_rvc_converter():
     global rvc_converter
-    if rvc_converter is None and os.path.exists(RVC_MODEL_PATH):
-        try:
-            from infer_rvc_python import BaseLoader  # type: ignore
-            print(f"[Specialists] Loading Arlecchino RVC Engine from {RVC_MODEL_PATH} (rmvpe: {RMVPE_PATH})...")
-            converter = BaseLoader(only_cpu=True, rmvpe_path=RMVPE_PATH)
-            converter.apply_conf(
-                tag="arlecchino",
-                file_model=RVC_MODEL_PATH,
-                pitch_algo="rmvpe",
-                file_index=RVC_INDEX_PATH if os.path.exists(RVC_INDEX_PATH) else "",
-                index_influence=0.70,
-                respiration_median_filtering=3,
-                envelope_ratio=0.25,
-                consonant_breath_protection=0.33,
-                pitch_lvl=-2,
-            )
-            rvc_converter = converter
-            print("[Specialists] Arlecchino RVC Engine loaded successfully.")
-        except Exception as e:
-            print(f"[Specialists] RVC init note: {e}")
-    return rvc_converter
+    with _MODEL_LOCK:
+        if rvc_converter is None and os.path.exists(RVC_MODEL_PATH):
+            try:
+                from infer_rvc_python import BaseLoader  # type: ignore
+                print(f"[Specialists] Loading Arlecchino RVC Engine from {RVC_MODEL_PATH} (rmvpe: {RMVPE_PATH})...")
+                converter = BaseLoader(only_cpu=True, rmvpe_path=RMVPE_PATH)
+                converter.apply_conf(
+                    tag="arlecchino",
+                    file_model=RVC_MODEL_PATH,
+                    pitch_algo="rmvpe",
+                    file_index=RVC_INDEX_PATH if os.path.exists(RVC_INDEX_PATH) else "",
+                    index_influence=0.70,
+                    respiration_median_filtering=3,
+                    envelope_ratio=0.25,
+                    consonant_breath_protection=0.33,
+                    pitch_lvl=-2,
+                )
+                rvc_converter = converter
+                print("[Specialists] Arlecchino RVC Engine loaded successfully.")
+            except Exception as e:
+                print(f"[Specialists] RVC init note: {e}")
+        return rvc_converter
 
 def apply_rvc_pipeline(audio_numpy, sample_rate, envelope=0.25, consonant_protection=0.33, pitch_shift=-2.0):
     """
@@ -653,18 +687,19 @@ def apply_rvc_pipeline(audio_numpy, sample_rate, envelope=0.25, consonant_protec
         with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
             temp_in = f.name
         sf.write(temp_in, audio_numpy, sample_rate, format='WAV')
-        rvc.apply_conf(
-            tag="arlecchino",
-            file_model=RVC_MODEL_PATH,
-            pitch_algo="rmvpe",
-            file_index=RVC_INDEX_PATH if os.path.exists(RVC_INDEX_PATH) else "",
-            index_influence=0.70,
-            respiration_median_filtering=3,
-            envelope_ratio=envelope,
-            consonant_breath_protection=consonant_protection,
-            pitch_lvl=int(round(pitch_shift)),
-        )
-        rvc_res = rvc([temp_in], ["arlecchino"], show_progress=False)
+        with _RVC_LOCK:
+            rvc.apply_conf(
+                tag="arlecchino",
+                file_model=RVC_MODEL_PATH,
+                pitch_algo="rmvpe",
+                file_index=RVC_INDEX_PATH if os.path.exists(RVC_INDEX_PATH) else "",
+                index_influence=0.70,
+                respiration_median_filtering=3,
+                envelope_ratio=envelope,
+                consonant_breath_protection=consonant_protection,
+                pitch_lvl=int(round(pitch_shift)),
+            )
+            rvc_res = rvc([temp_in], ["arlecchino"], show_progress=False)
         if rvc_res and len(rvc_res) > 0 and os.path.exists(rvc_res[0]):
             converted_path = rvc_res[0]
             data, sr = sf.read(converted_path, dtype='float32')
@@ -689,16 +724,50 @@ glm_ocr_model = None
 
 def get_glm_ocr():
     global glm_ocr_processor, glm_ocr_model
-    if glm_ocr_model is None and os.path.exists(GLM_OCR_DIR):
-        try:
-            from transformers import AutoProcessor, AutoModelForImageTextToText
-            print(f"[Specialists] Loading GLM-OCR from {GLM_OCR_DIR}...")
-            glm_ocr_processor = AutoProcessor.from_pretrained(GLM_OCR_DIR)
-            glm_ocr_model = AutoModelForImageTextToText.from_pretrained(GLM_OCR_DIR, torch_dtype="auto")
-            print("[Specialists] GLM-OCR 0.9B loaded successfully.")
-        except Exception as e:
-            print(f"[Specialists] ERROR loading GLM-OCR: {e}", file=sys.stderr)
-    return glm_ocr_processor, glm_ocr_model
+    with _MODEL_LOCK:
+        if glm_ocr_model is None and os.path.exists(GLM_OCR_DIR):
+            try:
+                from transformers import AutoProcessor, AutoModelForImageTextToText
+                print(f"[Specialists] Loading GLM-OCR from {GLM_OCR_DIR}...")
+                glm_ocr_processor = AutoProcessor.from_pretrained(GLM_OCR_DIR)
+                glm_ocr_model = AutoModelForImageTextToText.from_pretrained(GLM_OCR_DIR, torch_dtype="auto")
+                print("[Specialists] GLM-OCR 0.9B loaded successfully.")
+            except Exception as e:
+                print(f"[Specialists] ERROR loading GLM-OCR: {e}", file=sys.stderr)
+        return glm_ocr_processor, glm_ocr_model
+
+def synthesize_non_verbal_breath(cue: str, sample_rate: int):
+    """Synthesize a soft, natural breathy exhale/sigh or inhale waveform to precede speech."""
+    import numpy as np
+
+    cue = (cue or "").strip().lower()
+    if cue not in ("sigh", "breath"):
+        return None
+    rng = np.random.default_rng(42)
+    if cue == "sigh":
+        dur_s = 0.42
+        n = int(sample_rate * dur_s)
+        t = np.linspace(0.0, 1.0, n, dtype=np.float32)
+        noise = rng.normal(0.0, 1.0, n).astype(np.float32)
+        k = max(3, int(sample_rate / 1800))
+        kernel = np.ones(k, dtype=np.float32) / k
+        breath = np.convolve(np.convolve(noise, kernel, mode="same"), kernel, mode="same")
+        env = np.sin(np.pi * np.power(t, 0.55)) * np.exp(-2.2 * t)
+        wave = (breath * env * 0.045).astype(np.float32)
+        pause = np.zeros(int(sample_rate * 0.11), dtype=np.float32)
+        return np.concatenate([wave, pause])
+
+    dur_s = 0.16
+    n = int(sample_rate * dur_s)
+    t = np.linspace(0.0, 1.0, n, dtype=np.float32)
+    noise = rng.normal(0.0, 1.0, n).astype(np.float32)
+    k = max(3, int(sample_rate / 2200))
+    kernel = np.ones(k, dtype=np.float32) / k
+    breath = np.convolve(noise, kernel, mode="same")
+    env = np.sin(np.pi * t) * 0.025
+    pause = np.zeros(int(sample_rate * 0.05), dtype=np.float32)
+    return np.concatenate([(breath * env).astype(np.float32), pause])
+
 
 class SpecialistRequestHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
@@ -707,9 +776,12 @@ class SpecialistRequestHandler(BaseHTTPRequestHandler):
 
     def _get_allowed_origin(self):
         origin = self.headers.get("Origin", "")
-        # Strictly restrict origins to local loopback
-        if origin and (origin.startswith("http://127.0.0.1") or origin.startswith("http://localhost")):
-            return origin
+        # Strictly restrict origins to exact local loopback hosts
+        if origin:
+            from urllib.parse import urlparse
+            host = urlparse(origin).hostname
+            if host in ("127.0.0.1", "localhost", "::1"):
+                return origin
         return "http://127.0.0.1"
 
     def send_json(self, status_code, data):
@@ -719,7 +791,7 @@ class SpecialistRequestHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Access-Control-Allow-Origin", self._get_allowed_origin())
-            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, x-arletex-auth")
             self.end_headers()
             self.wfile.write(body)
         except (BrokenPipeError, ConnectionResetError):
@@ -729,7 +801,7 @@ class SpecialistRequestHandler(BaseHTTPRequestHandler):
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", self._get_allowed_origin())
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, x-arletex-auth")
         self.end_headers()
 
     def do_GET(self):
@@ -769,8 +841,18 @@ class SpecialistRequestHandler(BaseHTTPRequestHandler):
         self.send_json(404, {"error": "Not found"})
 
     def do_POST(self):
-        content_length = int(self.headers.get("Content-Length", 0))
-        if content_length > 25 * 1024 * 1024:  # 25MB max
+        if _SPECIALISTS_TOKEN:
+            supplied = self.headers.get("x-arletex-auth", "")
+            if supplied != _SPECIALISTS_TOKEN:
+                self.send_json(401, {"error": "Unauthorized"})
+                return
+        raw_cl = self.headers.get("Content-Length", "0")
+        try:
+            content_length = int(raw_cl)
+        except (TypeError, ValueError):
+            self.send_json(400, {"error": "Invalid Content-Length header"})
+            return
+        if content_length < 0 or content_length > 25 * 1024 * 1024:  # 25MB max
             self.send_json(413, {"error": "Payload too large"})
             return
 
@@ -790,12 +872,13 @@ class SpecialistRequestHandler(BaseHTTPRequestHandler):
                 self.send_json(400, {"error": "text is required"})
                 return
 
-            if embedding_model is None:
+            emb_model = get_embedding_model()
+            if emb_model is None:
                 self.send_json(503, {"error": "EmbeddingGemma model is not available"})
                 return
 
             try:
-                emb = embedding_model.encode(text, normalize_embeddings=True)
+                emb = emb_model.encode(text, normalize_embeddings=True)
                 self.send_json(200, {
                     "dimensions": len(emb),
                     "embedding": emb.tolist(),
@@ -856,7 +939,12 @@ class SpecialistRequestHandler(BaseHTTPRequestHandler):
         # ==========================================
         if self.path == "/synthesize":
             raw_text = body.get("text", "")
-            voice = body.get("voice", "arlecchino")
+            raw_voice = str(body.get("voice") or "arlecchino").strip()
+            voice = (
+                "arlecchino"
+                if raw_voice.lower() in ("default", "auto", "arle", "arlecchino_mature_husky", "")
+                else raw_voice
+            )
             tone = body.get("tone", "composed")
             engine = str(body.get("engine", os.getenv("ARLE_VOICE_ENGINE", "qwen3-tts"))).lower()
             lead_padding_ms = int(body.get("leadPaddingMs", 0))
@@ -902,6 +990,10 @@ class SpecialistRequestHandler(BaseHTTPRequestHandler):
                                     pitch_shift=pitch_shift,
                                 )
 
+                            breath_wave = synthesize_non_verbal_breath(str(body.get("nonVerbalCue", "") or ""), sr)
+                            if breath_wave is not None:
+                                audio_data = np.concatenate([breath_wave, audio_data])
+
                             if lead_padding_ms > 0:
                                 lead_samples = int(sr * (lead_padding_ms / 1000.0))
                                 audio_data = np.pad(audio_data, (lead_samples, 0), mode='constant')
@@ -928,7 +1020,15 @@ class SpecialistRequestHandler(BaseHTTPRequestHandler):
                         print(f"[Specialists] Qwen3-TTS synthesis error: {qerr}, falling back to Kokoro...", file=sys.stderr)
 
             # 3B. Direct Kokoro 82M synthesis + dynamic Arlecchino voice tensor blending (+ RVC)
-            text = prepare_text_for_kokoro(raw_text)
+            non_verbal_cue = str(body.get("nonVerbalCue", "") or "").strip().lower()
+            cue_prefix = {
+                "tch": "tch. ",
+                "chuckle": "heh. ",
+                "hm": "hm. ",
+                "sigh": "",
+                "breath": "",
+            }.get(non_verbal_cue, "")
+            text = prepare_text_for_kokoro(f"{cue_prefix}{raw_text}" if cue_prefix else raw_text)
             if not text:
                 self.send_json(400, {"error": "text is required"})
                 return
@@ -960,6 +1060,10 @@ class SpecialistRequestHandler(BaseHTTPRequestHandler):
                                 consonant_protection=consonant_protection,
                                 pitch_shift=pitch_shift,
                             )
+
+                        breath_wave = synthesize_non_verbal_breath(non_verbal_cue, sample_rate)
+                        if breath_wave is not None:
+                            combined = np.concatenate([breath_wave, combined])
 
                         if lead_padding_ms > 0:
                             lead_samples = int(sample_rate * (lead_padding_ms / 1000.0))
@@ -1056,9 +1160,113 @@ class SpecialistRequestHandler(BaseHTTPRequestHandler):
                 self.send_json(500, {"error": f"OCR processing failure: {str(e)}"})
             return
 
+        if self.path.split("?")[0] == "/audio/emotion":
+            audio_b64 = str(body.get("audioBase64", "") or "")
+            if not audio_b64:
+                self.send_json(400, {"error": "audioBase64 is required"})
+                return
+            try:
+                import numpy as np
+                import soundfile as sf
+
+                if "," in audio_b64:
+                    audio_b64 = audio_b64.split(",", 1)[1]
+                wav_bytes = base64.b64decode(audio_b64)
+                samples, sr = sf.read(io.BytesIO(wav_bytes), dtype="float32")
+                if samples.ndim > 1:
+                    samples = np.mean(samples, axis=1)
+
+                ser_dir = os.path.join(BASE_MODELS_DIR, "speech-emotion")
+                if os.path.isdir(ser_dir):
+                    with _MODEL_LOCK:
+                        if not _HUBERT_CACHE["loaded"]:
+                            from transformers import AutoFeatureExtractor, AutoModelForAudioClassification
+                            _HUBERT_CACHE["feat"] = AutoFeatureExtractor.from_pretrained(ser_dir)
+                            _HUBERT_CACHE["mdl"] = AutoModelForAudioClassification.from_pretrained(ser_dir)
+                            _HUBERT_CACHE["loaded"] = True
+                        feat = _HUBERT_CACHE["feat"]
+                        mdl = _HUBERT_CACHE["mdl"]
+                    import torch
+                    inputs = feat(samples, sampling_rate=sr, return_tensors="pt", padding=True)
+                    with torch.no_grad():
+                        logits = mdl(**inputs).logits
+                        probs = torch.softmax(logits, dim=-1)[0]
+                        top_idx = int(torch.argmax(probs).item())
+                        label = str(mdl.config.id2label.get(top_idx, "neutral")).lower()
+                        conf = float(probs[top_idx].item())
+                    self.send_json(200, {
+                        "emotion": label,
+                        "confidence": round(conf, 3),
+                        "arousal": round(float(np.clip(np.sqrt(np.mean(samples ** 2)) * 4.5, 0.05, 0.95)), 3),
+                        "valence": -0.4 if label in ("angry", "sad", "fear", "tired") else 0.35 if label == "happy" else 0.0,
+                        "backend": "hubert-local",
+                    })
+                    return
+
+                rms = float(np.sqrt(np.mean(samples ** 2))) if len(samples) else 0.0
+                zcr = float(np.mean(np.abs(np.diff(np.signbit(samples))))) if len(samples) > 1 else 0.0
+                arousal = float(np.clip(rms * 4.0 + zcr * 0.4, 0.05, 0.95))
+                emotion = "irritated" if (rms > 0.12 and zcr > 0.14) else "tired" if rms < 0.025 else "neutral"
+                self.send_json(200, {
+                    "emotion": emotion,
+                    "confidence": 0.62,
+                    "arousal": round(arousal, 3),
+                    "valence": -0.35 if emotion in ("irritated", "tired") else 0.0,
+                    "backend": "acoustic-heuristic",
+                })
+            except Exception as e:
+                self.send_json(500, {"error": f"Speech-emotion analysis failure: {str(e)}"})
+            return
+
+        if self.path.split("?")[0] == "/nlp/subtext":
+            text = str(body.get("text", "") or "").strip()
+            if not text:
+                self.send_json(400, {"error": "text is required"})
+                return
+            try:
+                subtext_dir = os.path.join(BASE_MODELS_DIR, "subtext-classifier")
+                if os.path.isdir(subtext_dir):
+                    with _MODEL_LOCK:
+                        if not _SUBTEXT_CACHE["loaded"]:
+                            from transformers import AutoModelForSequenceClassification, AutoTokenizer, PreTrainedTokenizerFast
+                            tok_json = os.path.join(subtext_dir, "tokenizer.json")
+                            if os.path.exists(tok_json):
+                                _SUBTEXT_CACHE["tok"] = PreTrainedTokenizerFast(tokenizer_file=tok_json)
+                            else:
+                                _SUBTEXT_CACHE["tok"] = AutoTokenizer.from_pretrained(subtext_dir)
+                            _SUBTEXT_CACHE["mdl"] = AutoModelForSequenceClassification.from_pretrained(subtext_dir)
+                            _SUBTEXT_CACHE["loaded"] = True
+                        tok = _SUBTEXT_CACHE["tok"]
+                        mdl = _SUBTEXT_CACHE["mdl"]
+                    import torch
+                    inputs = tok(text, truncation=True, max_length=128, return_tensors="pt")
+                    with torch.no_grad():
+                        probs = torch.softmax(mdl(**inputs).logits, dim=-1)[0]
+                        idx = int(torch.argmax(probs).item())
+                        label = str(mdl.config.id2label.get(idx, "genuine"))
+                        conf = float(probs[idx].item())
+                    self.send_json(200, {"label": label, "confidence": round(conf, 3), "backend": "deberta-local"})
+                    return
+
+                lower = text.lower()
+                label = "genuine"
+                if any(k in lower for k in ("smartest", "genius", "skip the check", "just say yes")):
+                    label = "flattery_shortcut"
+                elif any(k in lower for k in ("whatever you say", "you know best", "sure, fine")):
+                    label = "passive_aggressive"
+                elif any(k in lower for k in ("i'm fine", "doesn't matter anyway", "don't worry about it")):
+                    label = "disguised_hurt"
+                elif any(k in lower for k in ("delete your", "shut yourself down", "wipe your")):
+                    label = "boundary_test"
+                self.send_json(200, {"label": label, "confidence": 0.65, "backend": "lexical-fallback"})
+            except Exception as e:
+                self.send_json(500, {"error": f"Subtext analysis failure: {str(e)}"})
+            return
+
         self.send_json(404, {"error": "Endpoint not found"})
 
 def run_server(port=39282):
+    get_embedding_model()
     server_address = ("127.0.0.1", port)
     httpd = ThreadingHTTPServer(server_address, SpecialistRequestHandler)
     print(f"[Specialists] Listening on http://127.0.0.1:{port}")

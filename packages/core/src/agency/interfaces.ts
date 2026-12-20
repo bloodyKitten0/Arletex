@@ -67,6 +67,38 @@ export interface IBrowserProvider {
   dismissDialogsAndModals?(): Promise<boolean>;
 }
 
+/**
+ * Positive authorized application allowlist shared across permission controller and computer agency
+ * (kept here to avoid circular imports between actionPermissionController and safeComputerAgencyService).
+ */
+export const SUPPORTED_APPLICATIONS = new Set([
+  'google-chrome',
+  'google-chrome-stable',
+  'chromium',
+  'chromium-browser',
+  'firefox',
+  'steam',
+  'spotify',
+  'xdg-open',
+  'open',
+  'discord',
+  'telegram-desktop',
+  'obs',
+  'gimp',
+  'blender',
+  'gwenview',
+  'haruna',
+  'okular',
+  'kate',
+  'kwrite',
+  'dolphin',
+  'konsole',
+  'vlc',
+  'code',
+  'spectacle',
+  'flatpak',
+]);
+
 export interface IComputerProvider {
   launchApp(appName: string, args: string[]): Promise<{ pid: number; isRunning: boolean }>;
   getActiveWindow(): Promise<{ title: string; appName: string; windowId?: string }>;

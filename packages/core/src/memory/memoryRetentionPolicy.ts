@@ -203,7 +203,7 @@ export class MemoryRetentionPolicyService {
     const ageDays = ageMs / dayMs;
 
     const halfLife = rule.halfLifeDays || 14;
-    const baseDecay = Math.exp(-ageDays / halfLife);
+    const baseDecay = Math.exp((-Math.LN2 * ageDays) / halfLife);
 
     // Retrieval reinforcement: each access reinforces the memory trace
     const reinforcement = Math.min(0.4, retrievalAccessCount * rule.reinforcementBoostPerAccess);

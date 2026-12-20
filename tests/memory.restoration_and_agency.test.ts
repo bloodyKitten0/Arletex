@@ -14,8 +14,8 @@ import { createDefaultConfig } from '@arletex/core';
 import {
   syncHistoricalMemories,
   SYNTHESIZED_HISTORICAL_MEMORIES,
-} from '../apps/desktop/src/backend/historicalMemorySync.js';
-import { DeviceAgencyService } from '../apps/desktop/src/backend/deviceAgencyService.js';
+} from '../apps/desktop/src/backend/services/historicalMemorySync.js';
+import { DeviceAgencyService } from '../apps/desktop/src/backend/services/deviceAgencyService.js';
 
 describe('Historical Memory Restoration & Device Agency Verification', () => {
   let tempDir: string;

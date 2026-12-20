@@ -215,7 +215,10 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = ({ content, isUse
             </blockquote>
           ),
           code: ({ inline, className, children, ...props }: any) => {
-            if (inline) {
+            // react-markdown v10 removed the `inline` prop; detect inline code via absence of language class and newlines
+            const textContent = String(children ?? '');
+            const isInline = inline === true || (!className && !textContent.includes('\n'));
+            if (isInline) {
               return (
                 <code
                   style={{

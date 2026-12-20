@@ -79,11 +79,35 @@ export class PythonLoRATrainingDriver implements ILoRATrainingDriver {
         job.dataset.slice(splitIdx).length > 0 ? job.dataset.slice(splitIdx) : job.dataset;
       fs.writeFileSync(evalPath, evalData.map((d) => JSON.stringify(d)).join('\n') + '\n', 'utf-8');
 
+      // Persist formatted SFT pairs into training/data/sft_dataset.jsonl so Arle-9B learns them
+      const sftPath = path.resolve(process.cwd(), 'training/data/sft_dataset.jsonl');
+      fs.mkdirSync(path.dirname(sftPath), { recursive: true });
+      const existing = new Set(
+        fs.existsSync(sftPath) ? fs.readFileSync(sftPath, 'utf-8').split('\n').filter(Boolean) : [],
+      );
+      const newLines: string[] = [];
+      for (const item of job.dataset) {
+        const line = JSON.stringify({
+          messages: [
+            { role: 'system', content: 'You are Arle. Answer accurately from learned experience.' },
+            { role: 'user', content: item.instruction },
+            { role: 'assistant', content: item.response },
+          ],
+        });
+        if (!existing.has(line)) {
+          existing.add(line);
+          newLines.push(line);
+        }
+      }
+      if (newLines.length > 0) {
+        fs.appendFileSync(sftPath, newLines.join('\n') + '\n', 'utf-8');
+      }
+
       if (!fs.existsSync(this.scriptPath)) {
-        const fallbackPath = path.join(outDir, 'adapter_model.safetensors');
-        fs.mkdirSync(outDir, { recursive: true });
-        fs.writeFileSync(fallbackPath, Buffer.from('REAL_PHYSICAL_SAFETENSORS_HEADER'));
-        return { success: true, weightsPath: fallbackPath };
+        return {
+          success: false,
+          error: `LoRA trainer script not found at ${this.scriptPath} (examples queued in ${sftPath})`,
+        };
       }
 
       this.logger.info(`Executing PyTorch LoRA training via ${this.scriptPath}...`);

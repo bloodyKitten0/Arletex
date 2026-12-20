@@ -86,7 +86,7 @@ bool ScreenGrabber::grabScreenToPPM(const std::string& outputPath, int& outWidth
             if (!impl->ximage) return false;
 
             impl->shminfo.shmid = shmget(IPC_PRIVATE, impl->ximage->bytes_per_line * impl->ximage->height,
-                                         IPC_CREAT | 0777);
+                                         IPC_CREAT | 0600);
             if (impl->shminfo.shmid < 0) return false;
 
             impl->shminfo.shmaddr = impl->ximage->data = (char*)shmat(impl->shminfo.shmid, 0, 0);

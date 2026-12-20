@@ -7,9 +7,9 @@ import {
   TelegramBridgeService,
   validateTelegramMediaSignature,
   InboundTelegramMediaAttachment,
-} from '../apps/desktop/src/backend/telegramBridgeService.js';
+} from '../apps/desktop/src/backend/channels/telegramBridgeService.js';
 import { ArletexBackendServer } from '../apps/desktop/src/backend/server.js';
-import { defaultVideoProcessor } from '../apps/desktop/src/backend/videoProcessor.js';
+import { defaultVideoProcessor } from '../apps/desktop/src/backend/perception/videoProcessor.js';
 
 describe('Milestone 4 — Telegram Media Ingestion & Multimodal Perception', () => {
   let tempDir: string;

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 // ==========================================
-// Milestone 08: Sensorimotor and Action Grounding Contracts
+// Sensorimotor and Action Grounding Contracts
 // Negative Invariant: Never assume an action succeeded without verification.
 // Distinguish attempted actions from verified outcomes.
 // ==========================================

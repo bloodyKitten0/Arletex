@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 // ==========================================
-// Milestone 03: Narrative Identity Schemas & Types
+// Narrative Identity Schemas & Types
 // ==========================================
 
 export const PersonalMilestoneCategorySchema = z.enum([

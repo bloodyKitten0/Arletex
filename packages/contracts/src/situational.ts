@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 // ==========================================
-// Milestone 09: Situational Awareness Contracts
+// Situational Awareness Contracts
 // Objective: Maintain awareness of the current operational situation.
 // Acceptance criteria: Arle must be able to describe what she is currently doing,
 // what has changed, and which events are relevant to her active objectives.

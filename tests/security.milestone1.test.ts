@@ -7,9 +7,9 @@ import {
   validateMediaFilePath,
   isAuthorizedSender,
 } from '../apps/desktop/src/main/mediaSecurity.js';
-import { NotificationListenerService } from '../apps/desktop/src/backend/notificationListenerService.js';
-import { ScreenReadingService } from '../apps/desktop/src/backend/screenReadingService.js';
-import { TelegramBridgeService } from '../apps/desktop/src/backend/telegramBridgeService.js';
+import { NotificationListenerService } from '../apps/desktop/src/backend/channels/notificationListenerService.js';
+import { ScreenReadingService } from '../apps/desktop/src/backend/perception/screenReadingService.js';
+import { TelegramBridgeService } from '../apps/desktop/src/backend/channels/telegramBridgeService.js';
 
 describe('Milestone 1 — Security Foundation Verification', () => {
   let tempDir: string;

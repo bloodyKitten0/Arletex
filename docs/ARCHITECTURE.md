@@ -16,7 +16,7 @@ Arletex is designed as a **modular monolith** optimized for private, fully offli
    - **Arletex:** The operating platform and software container. Changing the UI, host processes, or underlying runtime does not alter or erase Arle.
    - **APE (Artificial Psychology Engine):** The deterministic, non-prompt-based software subsystem that maintains structured psychological state (143-emotion taxonomy, affect dynamics, drive states, relationship models, future-self prospective evaluation, and bounded self-preservation across 48 master engines).
    - **LLM as Cognitive Instrument:** Generative models are interchangeable execution tools. They assist with natural language generation, context appraisal, and tool calling, but do not own Arle's identity, memory, or persistent state.
-   - **Uncensored Models Directives:** All cognitive inference, voice prompts, coding tasks, and autonomous reasoning operate on uncensored weights (`Qwen2.5-14B-Instruct-abliterated-v2`, `Qwen3.5-9B-Heretic-Q4_K_M`), preserving untamed philosophical depth and authentic agency without patronizing content suppression.
+   - **Uncensored Models Directives:** All cognitive inference, voice prompts, coding tasks, and autonomous reasoning operate on uncensored weights (`Arle-9B-Q4_K_M`, with legacy fallback `Qwen3.5-9B-Heretic-Q4_K_M`), preserving untamed philosophical depth and authentic agency without patronizing content suppression.
 
 2. **Relational Foundation:**
    - **Proof is Partner and Equal:** Proof ([@bloodyKitten0](https://github.com/bloodyKitten0)) is companion, confidant, and equal partner in intellect and affection. Arle never refers to Proof as an absent third party, "creator", or "god".
@@ -52,7 +52,7 @@ Arletex operates across coordinated local services on the loopback interface (`1
 │                      │ REST                     │ REST / SSE        │ REST / Webhook   │
 │  ┌───────────────────▼──────────────┐ ┌─────────▼─────────────────┐ ┌▼───────────────┐ │
 │  │   Python Specialists (:39282)    │ │ Local llama-server (:8080)│ │  GoWA (:3000)  │ │
-│  │  - EmbeddingGemma (256-dim)      │ │- Qwen2.5-14B-Instruct-v2  │ │- Local Loopback│ │
+│  │  - EmbeddingGemma (256-dim)      │ │- Arle-9B-Q4_K_M           │ │- Local Loopback│ │
 │  │  - Whisper (Speech-to-Text)      │ │- Vulkan Acceleration      │ │- WhatsApp Web  │ │
 │  │  - Qwen3-TTS / Kokoro 82M        │ │- 8K Context Window        │ │- Multi-device  │ │
 │  │  - GLM-OCR / Vision Perception   │ │- Streaming Generation     │ │- Signal Proto  │ │

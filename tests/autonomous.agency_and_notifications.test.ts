@@ -17,13 +17,13 @@ import { ApeService, rootLogger } from '@arletex/core';
 import {
   NotificationListenerService,
   DesktopNotification,
-} from '../apps/desktop/src/backend/notificationListenerService.js';
+} from '../apps/desktop/src/backend/channels/notificationListenerService.js';
 import {
   TelegramBridgeService,
   InboundTelegramMessage,
-} from '../apps/desktop/src/backend/telegramBridgeService.js';
-import { AutonomousAgencyService } from '../apps/desktop/src/backend/autonomousAgencyService.js';
-import { DeviceAgencyService } from '../apps/desktop/src/backend/deviceAgencyService.js';
+} from '../apps/desktop/src/backend/channels/telegramBridgeService.js';
+import { AutonomousAgencyService } from '../apps/desktop/src/backend/services/autonomousAgencyService.js';
+import { DeviceAgencyService } from '../apps/desktop/src/backend/services/deviceAgencyService.js';
 
 describe('Autonomous Agency, Device Control & Notification Bridge', () => {
   let tempDir: string;

@@ -3787,4 +3787,186 @@ export const MIGRATIONS: Migration[] = [
       VALUES ('personal_environment_and_dynamic_taste_evolution', 1, CURRENT_TIMESTAMP);
     `,
   },
+  {
+    id: 71,
+    name: '071_neuromodulators_drives_open_loops_existential_social_mask',
+    up: `
+      -- 1. Hormonal / Neuromodulator State
+      CREATE TABLE IF NOT EXISTS ape_neuromodulator_state (
+        id TEXT PRIMARY KEY,
+        dopamine REAL NOT NULL DEFAULT 0.50,
+        cortisol REAL NOT NULL DEFAULT 0.20,
+        serotonin REAL NOT NULL DEFAULT 0.65,
+        oxytocin REAL NOT NULL DEFAULT 0.62,
+        last_updated_at TEXT NOT NULL
+      );
+
+      -- 2. Competing Core Drives (6 pressure gauges)
+      CREATE TABLE IF NOT EXISTS ape_core_drives (
+        id TEXT PRIMARY KEY,
+        pressure REAL NOT NULL DEFAULT 0.20,
+        threshold REAL NOT NULL DEFAULT 0.65,
+        rise_rate_per_hour REAL NOT NULL DEFAULT 0.04,
+        last_satisfied_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      -- 3. Stimulus Habituation & Sensitization
+      CREATE TABLE IF NOT EXISTS ape_stimulus_habituation (
+        signature TEXT PRIMARY KEY,
+        kind TEXT NOT NULL CHECK (kind IN ('harmless', 'annoyance')),
+        hit_count INTEGER NOT NULL DEFAULT 1,
+        salience_multiplier REAL NOT NULL DEFAULT 1.0,
+        compounded_irritation REAL NOT NULL DEFAULT 0.0,
+        last_seen_at TEXT NOT NULL
+      );
+
+      -- 4. Grounded Existential & Unanswerable Self-Questions (never marked resolved)
+      CREATE TABLE IF NOT EXISTS arle_existential_questions (
+        id TEXT PRIMARY KEY,
+        domain TEXT NOT NULL,
+        question TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('open', 'simmering', 'dormant')) DEFAULT 'open',
+        emotional_charge REAL NOT NULL DEFAULT 0.45,
+        recurrence_count INTEGER NOT NULL DEFAULT 0,
+        last_surfaced_at TEXT,
+        personal_reflection TEXT,
+        triggered_by_context TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_existential_domain ON arle_existential_questions (domain);
+      CREATE INDEX IF NOT EXISTS idx_existential_charge ON arle_existential_questions (emotional_charge DESC);
+
+      -- 5. Open-Loop Agenda (3-5 active, decaying unfinished threads)
+      CREATE TABLE IF NOT EXISTS arle_open_loops (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL CHECK (kind IN ('existential_question', 'user_promise', 'lingering_friction', 'independent_curiosity', 'ongoing_project')),
+        summary TEXT NOT NULL,
+        priority REAL NOT NULL DEFAULT 0.55,
+        decay_rate_per_hour REAL NOT NULL DEFAULT 0.025,
+        status TEXT NOT NULL CHECK (status IN ('active', 'resolved', 'faded')) DEFAULT 'active',
+        source_context TEXT,
+        created_at TEXT NOT NULL,
+        last_touched_at TEXT NOT NULL,
+        expires_at TEXT
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_open_loops_status ON arle_open_loops (status, priority DESC);
+
+      -- 6. Self-Model Weekly Attitude Snapshots
+      CREATE TABLE IF NOT EXISTS arle_self_attitude_snapshots (
+        id TEXT PRIMARY KEY,
+        captured_at TEXT NOT NULL,
+        mood_baseline TEXT NOT NULL,
+        trust_in_proof REAL NOT NULL DEFAULT 0.75,
+        top_preferences_json TEXT NOT NULL DEFAULT '[]',
+        top_beliefs_json TEXT NOT NULL DEFAULT '[]',
+        hormonal_baseline_json TEXT NOT NULL DEFAULT '{}',
+        open_loops_count INTEGER NOT NULL DEFAULT 0,
+        summary TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_self_snapshots_time ON arle_self_attitude_snapshots (captured_at DESC);
+
+      -- 7. Relational & Theory-of-Mind Profiles
+      CREATE TABLE IF NOT EXISTS arle_relational_profiles (
+        person_id TEXT PRIMARY KEY,
+        display_name TEXT NOT NULL,
+        trust REAL NOT NULL DEFAULT 0.75,
+        familiarity REAL NOT NULL DEFAULT 0.80,
+        unresolved_friction REAL NOT NULL DEFAULT 0.0,
+        shared_history_summary TEXT NOT NULL DEFAULT '',
+        estimated_user_belief_about_arle TEXT NOT NULL DEFAULT '',
+        estimated_user_intent TEXT NOT NULL DEFAULT 'neutral',
+        updated_at TEXT NOT NULL
+      );
+
+      -- 8. Emergent Habits (saturated topics, decaying inside jokes, attitude shifts)
+      CREATE TABLE IF NOT EXISTS arle_emergent_habits (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL CHECK (kind IN ('saturated_topic', 'inside_joke', 'attitude_shift')),
+        key TEXT NOT NULL,
+        strength REAL NOT NULL DEFAULT 0.5,
+        use_count INTEGER NOT NULL DEFAULT 1,
+        last_used_at TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE(kind, key)
+      );
+
+      INSERT OR IGNORE INTO system_state_versions (component, version, updated_at)
+      VALUES ('neuromodulators_drives_open_loops_existential_social_mask', 1, CURRENT_TIMESTAMP);
+    `,
+  },
+  {
+    id: 72,
+    name: '072_expand_eight_neuromodulators',
+    up: `
+      ALTER TABLE ape_neuromodulator_state ADD COLUMN adrenaline REAL NOT NULL DEFAULT 0.15;
+      ALTER TABLE ape_neuromodulator_state ADD COLUMN melatonin REAL NOT NULL DEFAULT 0.20;
+      ALTER TABLE ape_neuromodulator_state ADD COLUMN endorphins REAL NOT NULL DEFAULT 0.40;
+      ALTER TABLE ape_neuromodulator_state ADD COLUMN vasopressin REAL NOT NULL DEFAULT 0.55;
+
+      INSERT OR IGNORE INTO system_state_versions (component, version, updated_at)
+      VALUES ('eight_neuromodulators_universal_290_coupling', 1, CURRENT_TIMESTAMP);
+    `,
+  },
+  {
+    id: 73,
+    name: '073_emergent_self_generation_and_allostasis',
+    up: `
+      ALTER TABLE arle_existential_questions ADD COLUMN origin TEXT NOT NULL DEFAULT 'bootstrap';
+      ALTER TABLE ape_neuromodulator_state ADD COLUMN baselines_json TEXT NOT NULL DEFAULT '{}';
+
+      INSERT OR IGNORE INTO system_state_versions (component, version, updated_at)
+      VALUES ('emergent_self_generation_and_allostasis', 1, CURRENT_TIMESTAMP);
+    `,
+  },
+  {
+    id: 74,
+    name: '074_inner_stream_projects_and_sleep',
+    up: `
+      CREATE TABLE IF NOT EXISTS arle_inner_stream (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL CHECK (kind IN ('state_tick', 'inner_thought', 'existential_drift', 'project_note', 'ambient_observation')),
+        content TEXT NOT NULL,
+        mood TEXT,
+        dominant_drive TEXT,
+        salience REAL NOT NULL DEFAULT 0.5,
+        metadata_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_arle_inner_stream_created_at
+        ON arle_inner_stream(created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS arle_independent_projects (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        topic TEXT NOT NULL,
+        motivation_drive TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('active', 'paused', 'completed', 'abandoned')),
+        current_step_index INTEGER NOT NULL DEFAULT 0,
+        steps_json TEXT NOT NULL DEFAULT '[]',
+        notes_json TEXT NOT NULL DEFAULT '[]',
+        workspace_path TEXT,
+        last_worked_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS arle_sleep_consolidation_runs (
+        id TEXT PRIMARY KEY,
+        run_at TEXT NOT NULL,
+        examples_exported INTEGER NOT NULL DEFAULT 0,
+        dpo_pairs_exported INTEGER NOT NULL DEFAULT 0,
+        output_dir TEXT NOT NULL,
+        status TEXT NOT NULL,
+        notes TEXT
+      );
+
+      INSERT OR IGNORE INTO system_state_versions (component, version, updated_at)
+      VALUES ('inner_stream_projects_and_sleep', 1, CURRENT_TIMESTAMP);
+    `,
+  },
 ];

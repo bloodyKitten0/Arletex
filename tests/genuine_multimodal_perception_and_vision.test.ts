@@ -271,7 +271,9 @@ describe('Genuine Multimodal Perception & Vision Embodiment Implementation', () 
       expect(result.acousticClass).toBe('silence');
       expect(result.rmsEnergy).toBeLessThan(0.05);
       expect(
-        result.interpretation.directObservations.some((o) => o.includes('Physical audio payload verified')),
+        result.interpretation.directObservations.some((o) =>
+          o.includes('Physical audio payload verified'),
+        ),
       ).toBe(true);
     });
 

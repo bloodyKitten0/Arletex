@@ -7,8 +7,8 @@ import {
   TelegramBridgeService,
   validateTelegramMediaSignature,
   InboundTelegramMediaAttachment,
-} from '../apps/desktop/src/backend/telegramBridgeService.js';
-import { TelegramInitiativeService } from '../apps/desktop/src/backend/telegramInitiativeService.js';
+} from '../apps/desktop/src/backend/channels/telegramBridgeService.js';
+import { TelegramInitiativeService } from '../apps/desktop/src/backend/channels/telegramInitiativeService.js';
 import { ArletexBackendServer } from '../apps/desktop/src/backend/server.js';
 
 describe('P2.2 — Complete Telegram Communication and Autonomous Initiative', () => {

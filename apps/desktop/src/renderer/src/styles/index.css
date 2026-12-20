@@ -13,12 +13,13 @@
   --human-bg-elevated: #211e1c;
   --human-bg-card: rgba(255, 248, 240, 0.035);
   --human-border-subtle: rgba(255, 235, 215, 0.08);
+  --human-border: rgba(255, 235, 215, 0.12);
   --human-border-warm: rgba(224, 122, 95, 0.22);
-  
+
   --human-text-primary: #f6f3ee;
   --human-text-secondary: #c9c3ba;
   --human-text-muted: #837c73;
-  
+
   --human-accent-warm: #e07a5f;
   --human-accent-amber: #e9a263;
   --human-accent-rose: #d9777f;
@@ -34,6 +35,8 @@
   --dev-bg-elevated: #151922;
   --dev-bg-card: #12161f;
   --dev-border-subtle: #1c232e;
+  --dev-border: #1c232e;
+  --dev-accent-red: #ef4444;
   --dev-border-active: #2d3848;
   --dev-border-highlight: #3b82f6;
 
@@ -78,7 +81,8 @@
   padding: 0;
 }
 
-html, body {
+html,
+body {
   width: 100%;
   height: 100%;
   overflow: hidden;
@@ -131,7 +135,8 @@ button {
   transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-input, textarea {
+input,
+textarea {
   font-family: inherit;
   outline: none;
   border: none;
@@ -141,7 +146,8 @@ input, textarea {
    Organic Human Animations
    ============================================================================ */
 @keyframes humanPulseGlow {
-  0%, 100% {
+  0%,
+  100% {
     opacity: 0.35;
     transform: scale(1);
   }
@@ -246,4 +252,17 @@ input, textarea {
 
 .dev-bullet-item + .dev-bullet-item {
   margin-top: 6px;
+}
+
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin {
+  animation: spin 1s linear infinite;
 }

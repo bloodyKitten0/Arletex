@@ -11,7 +11,6 @@ describe('P2.5 — Psychological and Operational Governance Dashboard', () => {
   let dbPath: string;
 
   beforeEach(async () => {
-    testPort = 31000 + Math.floor(Math.random() * 8000);
     tempDir = path.join(
       '/tmp',
       `arletex_p25_${Date.now()}_${Math.random().toString(36).substring(7)}`,
@@ -28,7 +27,7 @@ describe('P2.5 — Psychological and Operational Governance Dashboard', () => {
     });
 
     server = new ArletexBackendServer(config);
-    await server.start(testPort);
+    testPort = await server.start(0);
   });
 
   afterEach(async () => {

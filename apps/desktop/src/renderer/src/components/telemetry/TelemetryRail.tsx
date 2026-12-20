@@ -467,7 +467,7 @@ export const TelemetryRail: React.FC<TelemetryRailProps> = ({
               fontWeight: 600,
             }}
           >
-            {telemetry?.inference.activeModel || 'Qwen2.5-14B-Uncensored-Q4_K_M'}
+            {telemetry?.inference.activeModel || 'Arle-9B-Q4_K_M'}
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px' }}>
             <span style={{ color: 'var(--dev-text-muted, #6e7681)' }}>Decode Speed:</span>

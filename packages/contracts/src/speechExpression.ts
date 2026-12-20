@@ -14,7 +14,7 @@ export const VoiceIdentitySchema = z.object({
     .default(
       'An original mature feminine voice with a naturally low-to-mid register, rich and slightly husky resonance, refined articulation, composed authority, controlled emotional expression, subtle warmth, and measured pacing. The delivery should sound intelligent, confident, elegant, and natural rather than robotic or excessively theatrical.',
     ),
-  characterInspiration: z.string().default('Arlecchino (Genshin Impact) composed authority'),
+  characterInspiration: z.string().default('Emergent grounded vocal presence'),
   acousticAnchor: z.object({
     baselinePitchHz: z.number().default(180),
     pitchRangeHz: z.tuple([z.number(), z.number()]).default([140, 240]),
@@ -88,7 +88,9 @@ export const TTSBackendConfigSchema = z.object({
   modelPath: z.string().optional(),
   device: z.enum(['cpu', 'rocm', 'vulkan', 'cuda']).default('cpu'),
   sampleRate: z.number().default(24000),
-  timeoutMs: z.number().default(15000),
+  timeoutMs: z.number().int().positive().default(35000),
+  retryCount: z.number().int().nonnegative().default(2),
+  retryDelayMs: z.number().int().nonnegative().default(500),
   streamingSupported: z.boolean().default(false),
 });
 

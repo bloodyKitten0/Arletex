@@ -71,5 +71,5 @@ scratchpad/
 .ruff_cache/
 .arletex
 .arletex/
-
-
+rmvpe.pt
+native/build/

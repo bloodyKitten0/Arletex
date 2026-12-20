@@ -19,7 +19,6 @@ import {
   validateMediaFilePath,
   isAuthorizedSender as isAuthorizedSenderHelper,
 } from './mediaSecurity.js';
-import { defaultCompanionManager } from './companionManager.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -297,7 +296,7 @@ export function isAuthorizedSender(
   event?: { sender?: { id: number } } | null,
   targetWindow: BrowserWindow | null = mainWindow,
 ): boolean {
-  const allowed = [targetWindow, defaultCompanionManager.getCompanionWindow()];
+  const allowed = [targetWindow];
   return isAuthorizedSenderHelper(event, allowed);
 }
 
@@ -320,6 +319,7 @@ function registerIpcHandlers() {
     endpoint: string,
     method = 'GET',
     body?: unknown,
+    timeoutMs = 70000,
   ): Promise<IPCResponse<T>> => {
     try {
       const res = await fetch(`http://127.0.0.1:${backendPort}${endpoint}`, {
@@ -329,6 +329,7 @@ function registerIpcHandlers() {
           'x-arletex-auth': backendAuthToken,
         },
         body: body ? JSON.stringify(body) : undefined,
+        signal: AbortSignal.timeout(timeoutMs),
       });
 
       if (!res.ok) {
@@ -700,6 +701,10 @@ function registerIpcHandlers() {
     return callBackend('/api/voice/synthesize', 'POST', input);
   });
 
+  handleSecure(IPC_CHANNELS.VOICE_BARGE_IN, async () => {
+    return callBackend('/api/voice/barge-in', 'POST', {});
+  });
+
   handleSecure(IPC_CHANNELS.VISION_INSPECT, async (_, input) => {
     return callBackend('/api/vision/inspect', 'POST', input);
   });
@@ -907,6 +912,30 @@ function registerIpcHandlers() {
 
   handleSecure(IPC_CHANNELS.EMERGENCY_SHUTDOWN, async (_, input) => {
     return callBackend('/api/agency/emergency-shutdown', 'POST', input || {});
+  });
+
+  handleSecure(IPC_CHANNELS.APE_TASTE_PROFILE_GET, async () => {
+    return callBackend('/api/ape/taste-profile');
+  });
+
+  handleSecure(IPC_CHANNELS.APE_TASTE_PROFILE_APPRAISE, async (_, input) => {
+    return callBackend('/api/ape/taste-profile/appraise', 'POST', input || {});
+  });
+
+  handleSecure(IPC_CHANNELS.APE_PERSONAL_SPACE_GET, async () => {
+    return callBackend('/api/ape/personal-space');
+  });
+
+  handleSecure(IPC_CHANNELS.APE_PERSONAL_SPACE_REARRANGE, async (_, input) => {
+    return callBackend('/api/ape/personal-space/rearrange', 'POST', input || {});
+  });
+
+  handleSecure(IPC_CHANNELS.WHATSAPP_STATUS_GET, async () => {
+    return callBackend('/api/whatsapp/status');
+  });
+
+  handleSecure(IPC_CHANNELS.KNOWLEDGE_DOCUMENTS_LIST, async () => {
+    return callBackend('/api/knowledge/documents');
   });
 }
 

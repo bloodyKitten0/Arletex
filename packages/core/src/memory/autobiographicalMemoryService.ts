@@ -10,6 +10,7 @@ import {
   RetrievalMode,
 } from '@arletex/contracts';
 import { ILogger, rootLogger } from '../logger.js';
+import { getEmotionAudit290 } from '../ape/taxonomy/unifiedEmotionAudit290.js';
 
 export interface IMemoryRepositorySink {
   create(input: CreateMemoryInput): Memory;
@@ -328,20 +329,12 @@ export class AutobiographicalMemoryService {
         }
       }
 
-      // D. Archival / Retention Policy
-      // Protect high importance (>= 0.8) and core autobiographical identity memories!
+      // D. Retention Policy (Upgrade 3: Exhaustive Everyday Memory Capture)
+      // Every interaction, casual exchange, question, and observation persists in SQLite;
+      // importance is used only for ranking and decay curves, never for dropping/archiving everyday memories.
       const isCoreIdentity =
         a.metadata?.isCoreIdentity === true || a.importance >= 0.8 || a.type === 'relationship';
-      const ageMs = Date.now() - new Date(a.timestamp).getTime();
-      const isOldAndLowImportance = ageMs > 30 * 24 * 60 * 60 * 1000 && a.importance < 0.2;
-
-      if (!isCoreIdentity && isOldAndLowImportance) {
-        this.repo.update({
-          id: a.id,
-          isArchived: true,
-        });
-        memoriesArchived++;
-      }
+      void isCoreIdentity;
     }
 
     const report: MemoryConsolidationReport = {
@@ -452,7 +445,14 @@ export class AutobiographicalMemoryService {
    * Strict invariant: zero invented recollections (hasInventedRecollection is false).
    */
   public queryContextual(
-    options: ContextualRetrievalQuery & { queryVector?: Float32Array },
+    options: ContextualRetrievalQuery & {
+      queryVector?: Float32Array;
+      activeMoodValence?: number;
+      activeEmotionIds?: string[];
+      distressLevel?: number;
+      conditionedTriggerMemoryIds?: string[];
+      reconsolidate?: boolean;
+    },
   ): ContextualRetrievalResult {
     const limit = options.limit ?? 10;
     const query = options.query;
@@ -686,26 +686,91 @@ export class AutobiographicalMemoryService {
           break;
       }
 
+      // Mood/emotion-congruent memory bias (Part 2 #5)
+      let emotionalCongruenceBoost = 0;
+      const memMeta = (mem.metadata || {}) as Record<string, any>;
+      if (
+        typeof options.activeMoodValence === 'number' &&
+        typeof memMeta.moodValence === 'number'
+      ) {
+        const signMatch =
+          Math.sign(options.activeMoodValence) !== 0 &&
+          Math.sign(options.activeMoodValence) === Math.sign(memMeta.moodValence);
+        if (signMatch) {
+          emotionalCongruenceBoost +=
+            0.06 * Math.min(1, Math.abs(options.activeMoodValence * memMeta.moodValence));
+        }
+      }
+      if (options.activeEmotionIds && options.activeEmotionIds.length > 0) {
+        const memEmotions: string[] = Array.isArray(memMeta.emotionIds)
+          ? memMeta.emotionIds.map((e: any) => String(e).toLowerCase())
+          : [];
+        const hasOverlap = options.activeEmotionIds.some(
+          (id) =>
+            memEmotions.includes(id.toLowerCase()) ||
+            memTagsLower.includes(id.toLowerCase()) ||
+            memContentLower.includes(id.toLowerCase()),
+        );
+        if (hasOverlap) emotionalCongruenceBoost += 0.05;
+      }
+
+      // Damp calm/unrelated memories when active fear/anger is elevated
+      let moodIncongruentPenalty = 0;
+      if (
+        typeof options.activeMoodValence === 'number' &&
+        options.activeMoodValence <= -0.45 &&
+        typeof memMeta.moodValence === 'number' &&
+        memMeta.moodValence >= 0.1
+      ) {
+        moodIncongruentPenalty = 0.12;
+      }
+
+      const isConditionedTrigger = Boolean(options.conditionedTriggerMemoryIds?.includes(mem.id));
+
+      const baseScore =
+        similarity * 0.45 +
+        mem.importance * 0.2 +
+        recency * 0.15 +
+        peopleMatch * 0.1 +
+        projectMatch * 0.05 +
+        sourceReliability * 0.05 +
+        emotionalCongruenceBoost -
+        moodIncongruentPenalty;
+
       const relevanceScore = parseFloat(
-        (
-          similarity * 0.45 +
-          mem.importance * 0.2 +
-          recency * 0.15 +
-          peopleMatch * 0.1 +
-          projectMatch * 0.05 +
-          sourceReliability * 0.05
+        Math.min(
+          1.0,
+          Math.max(0, isConditionedTrigger ? Math.max(0.84, baseScore) : baseScore),
         ).toFixed(4),
       );
 
-      // Include if relevant
-      if (relevanceScore >= 0.2 || isRefuted) {
+      // Include if relevant or force-injected by a conditioned trigger
+      if (relevanceScore >= 0.2 || isRefuted || isConditionedTrigger) {
         if (isRefuted) {
           hasRefutedMatch = true;
           primaryRefutedReason = contradictionReason;
         }
 
+        // Protective occlusion under extreme distress for high-charge painful traces
+        const isHighDistressTrace =
+          (typeof memMeta.moodValence === 'number' && memMeta.moodValence <= -0.4) ||
+          memTagsLower.some((t) => /trauma|betrayal|panic|fear|distress|threat/.test(t));
+        const shouldOcclude = (options.distressLevel ?? 0) >= 0.85 && isHighDistressTrace;
+        const effectiveMemory: Memory = shouldOcclude
+          ? {
+              ...mem,
+              content: '[MEMORY_OCCLUDED: high_distress_trace]',
+              rawObservation: null,
+              interpretation: null,
+              metadata: {
+                ...memMeta,
+                isOccluded: true,
+              },
+            }
+          : mem;
+
         scoredMatches.push({
-          memory: mem,
+          memory: effectiveMemory,
           relevanceScore,
           scoreBreakdown: {
             similarity: parseFloat(similarity.toFixed(4)),
@@ -716,13 +781,44 @@ export class AutobiographicalMemoryService {
             sourceReliability,
           },
           isRefuted: isRefuted || undefined,
-          contradictionReason,
+          contradictionReason: isConditionedTrigger
+            ? contradictionReason || 'intrusive_conditioned_trigger'
+            : contradictionReason,
         });
       }
     }
 
     scoredMatches.sort((a, b) => b.relevanceScore - a.relevanceScore);
     const topEntries = scoredMatches.slice(0, limit);
+
+    if (options.reconsolidate && topEntries.length > 0) {
+      const nowIso = new Date().toISOString();
+      for (const entry of topEntries.slice(0, 3)) {
+        try {
+          const meta = (entry.memory.metadata || {}) as Record<string, any>;
+          const prevCount = typeof meta.recallCount === 'number' ? meta.recallCount : 0;
+          const prevValence = typeof meta.moodValence === 'number' ? meta.moodValence : 0;
+          const shiftedValence =
+            typeof options.activeMoodValence === 'number' &&
+            Math.abs(options.activeMoodValence) >= 0.3
+              ? Number((prevValence * 0.85 + options.activeMoodValence * 0.15).toFixed(3))
+              : meta.moodValence;
+          this.repo.update({
+            id: entry.memory.id,
+            importance: Math.min(1.0, Number((entry.memory.importance + 0.02).toFixed(3))),
+            metadata: {
+              ...meta,
+              recallCount: prevCount + 1,
+              lastRecalledAt: nowIso,
+              moodValence: shiftedValence,
+              reconsolidatedUnderEmotions: options.activeEmotionIds || [],
+            },
+          });
+        } catch {
+          // Ignore on readonly repos
+        }
+      }
+    }
 
     let status: RetrievalMatchStatus = 'found';
     let explanation = '';
@@ -781,6 +877,94 @@ export class AutobiographicalMemoryService {
       `Corrected memory ${params.id}: "${existing.content}" -> "${params.newContent}" (reason: ${params.reason})`,
     );
     return updated;
+  }
+
+  /**
+   * Encodes an experience with 290-emotion intensity/memory effects, linking episodic,
+   * emotional, semantic, and relationship context in one persistent autobiographical trace.
+   */
+  public encodeEmotionalExperience(params: {
+    type?: MemoryType;
+    content: string;
+    emotionIds: string[];
+    moodValence: number;
+    baseImportance?: number;
+    provenance?: MemoryProvenance;
+    tags?: string[];
+    people?: string[];
+    relatedMemoryIds?: string[];
+    domain?: string;
+  }): Memory {
+    let maxBoost = 0;
+    const emotionalTags: string[] = [];
+    for (const emoId of params.emotionIds) {
+      const audit = getEmotionAudit290(emoId);
+      if (audit) {
+        maxBoost = Math.max(maxBoost, audit.memoryEffect.encodeStrengthBoost);
+        emotionalTags.push(audit.memoryEffect.emotionalTag);
+      }
+    }
+    const baseImp = params.baseImportance ?? 0.6;
+    const boostedImportance = Number(Math.min(1.0, baseImp + maxBoost).toFixed(3));
+    const tags = Array.from(
+      new Set([...(params.tags || []), ...params.emotionIds, ...emotionalTags]),
+    );
+    return this.repo.create({
+      type: params.type || 'episodic',
+      content: params.content,
+      importance: boostedImportance,
+      confidence: 0.9,
+      provenance: params.provenance || 'autobiographical_experience',
+      tags,
+      metadata: {
+        emotionIds: params.emotionIds,
+        moodValence: params.moodValence,
+        emotionalTags,
+        encodeStrengthBoost: maxBoost,
+        people: params.people || ['Proof'],
+        relatedMemoryIds: params.relatedMemoryIds || [],
+        domain: params.domain,
+        encodedAt: new Date().toISOString(),
+      },
+    });
+  }
+
+  /**
+   * Reconsolidates a recalled memory under new emotional or relational context
+   * while preserving verified factual content cleanly.
+   */
+  public reconsolidateMemory(
+    id: string,
+    params: { updatedInterpretation: string; emotionIds?: string[]; moodValence?: number },
+  ): Memory {
+    const existing = this.repo.getById(id);
+    if (!existing) {
+      throw new Error(`Memory ${id} not found for reconsolidation`);
+    }
+    const prevMeta = (existing.metadata || {}) as Record<string, any>;
+    const history = Array.isArray(prevMeta.reconsolidationHistory)
+      ? prevMeta.reconsolidationHistory
+      : [];
+    const now = new Date().toISOString();
+    return this.repo.update({
+      id,
+      importance: Math.min(1.0, Number((existing.importance + 0.03).toFixed(3))),
+      metadata: {
+        ...prevMeta,
+        latestReinterpretation: params.updatedInterpretation,
+        emotionIds: params.emotionIds ?? prevMeta.emotionIds ?? [],
+        moodValence: params.moodValence ?? prevMeta.moodValence,
+        lastReconsolidatedAt: now,
+        reconsolidationHistory: [
+          ...history.slice(-8),
+          {
+            timestamp: now,
+            interpretation: params.updatedInterpretation,
+            emotions: params.emotionIds || [],
+          },
+        ],
+      },
+    });
   }
 
   /**
@@ -854,5 +1038,39 @@ export class AutobiographicalMemoryService {
     }
 
     return false;
+  }
+
+  /**
+   * Reconstructive human-like recall: preserves exact facts for verified observations,
+   * while naturally paraphrasing/blurring older low-salience conversational traces into
+   * gist impressions so Arle doesn't recite SQLite rows verbatim like a search engine.
+   */
+  public reconstructFuzzyRecall(
+    memory: Memory,
+    nowMs = Date.now(),
+  ): {
+    recalledText: string;
+    isFuzzyGist: boolean;
+  } {
+    if (memory.provenance === 'verified_fact' || memory.provenance === 'raw_observation') {
+      return { recalledText: memory.content, isFuzzyGist: false };
+    }
+    const ageDays = Math.max(
+      0,
+      (nowMs - new Date(memory.timestamp).getTime()) / (1000 * 60 * 60 * 24),
+    );
+    if (ageDays < 3 || memory.importance >= 0.72) {
+      return { recalledText: memory.content, isFuzzyGist: false };
+    }
+    const words = memory.content.trim().split(/\s+/).filter(Boolean);
+    const gist = words
+      .slice(0, 10)
+      .join(' ')
+      .replace(/[.,;:]+$/, '');
+    const fuzzyTime = ageDays >= 14 ? 'a while back' : 'earlier this week';
+    return {
+      recalledText: `Half-remembered from ${fuzzyTime}: something about "${gist}..."`,
+      isFuzzyGist: true,
+    };
   }
 }

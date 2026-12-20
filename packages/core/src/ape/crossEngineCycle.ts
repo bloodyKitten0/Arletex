@@ -12,13 +12,13 @@ import {
 } from '@arletex/contracts';
 import { IApeRepository } from './interfaces.js';
 import { ILogger, rootLogger } from '../logger.js';
-import { AppraisalEngine } from './appraisalEngine.js';
-import { AffectiveTransitionEngine } from './affectiveTransitionEngine.js';
-import { PersonalityEngine } from './personalityEngine.js';
-import { MotivationalEngine } from './motivationalEngine.js';
-import { RelationshipEngine } from './relationshipEngine.js';
-import { SelfModelEngine } from './selfModelEngine.js';
-import { DevelopmentEngine } from './developmentEngine.js';
+import { AppraisalEngine } from './affect/appraisalEngine.js';
+import { AffectiveTransitionEngine } from './affect/affectiveTransitionEngine.js';
+import { PersonalityEngine } from './mind/personalityEngine.js';
+import { MotivationalEngine } from './agency/motivationalEngine.js';
+import { RelationshipEngine } from './social/relationshipEngine.js';
+import { SelfModelEngine } from './mind/selfModelEngine.js';
+import { DevelopmentEngine } from './mind/developmentEngine.js';
 
 export interface CrossEngineCycleResult {
   processed: boolean;
@@ -80,7 +80,7 @@ export class CrossEngineCognitiveCycle {
     );
 
     // 2. Sequential 6-Engine Causal Appraisal Modulation:
-    // A: Personality Engine modulates (Arlecchino composure, Fischer drive, Anko autonomy)
+    // A: Personality Engine modulates (emergent composure, curiosity, autonomy)
     const modulatedByPersonality = this.personalityEngine.modulateAppraisal(rawAppraisal, event);
 
     // B: Motivational Engine modulates (Curiosity drive, Competence need, Rest balance, Intimacy)

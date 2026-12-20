@@ -30,7 +30,7 @@ import {
   CognitiveEvent,
   MemoryProvenanceSchema,
 } from '@arletex/contracts';
-import { AutonomousAgencyService } from '../apps/desktop/src/backend/autonomousAgencyService.js';
+import { AutonomousAgencyService } from '../apps/desktop/src/backend/services/autonomousAgencyService.js';
 
 describe('Priority 0 — Truthful Verification Contracts & Provenance (P0.1 & P0.2)', () => {
   let tempDir: string;

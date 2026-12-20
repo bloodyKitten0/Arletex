@@ -1,14 +1,17 @@
 import http from 'node:http';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { AddressInfo } from 'node:net';
 import crypto from 'node:crypto';
+import { handleModelRoutes } from './routes/modelRoutes.js';
+import { handleChannelRoutes } from './routes/channelRoutes.js';
+import { handleAgencyRoutes } from './routes/agencyRoutes.js';
 import {
   Activity,
   ActivityOrigin,
   ActivityStatus,
   AppConfig,
-  CancelInferenceInputSchema,
   CreateActivityInputSchema,
   CreateConversationInputSchema,
   CreateMemoryInputSchema,
@@ -24,7 +27,6 @@ import {
   TranscribeAudioInputSchema,
   UpdateActivityInputSchema,
   UpdateConversationInputSchema,
-  UpdateInferenceConfigInputSchema,
   UpdateMemoryInputSchema,
   VisionInspectInputSchema,
   VideoInspectInputSchema,
@@ -34,8 +36,6 @@ import {
   AuditoryPerceptionInputSchema,
   PerformOcrInputSchema,
   SpeechControllerInputSchema,
-  WhatsAppConfigSchema,
-  WhatsAppSendInputSchema,
   EXPERIENTIAL_STATE_CATALOG,
   ExperientialStateInstance,
   LearnTopicInput,
@@ -48,13 +48,27 @@ import {
   AdapterLifecycleManager,
   ApeService,
   AutobiographicalMemoryService,
+  ExperienceReflector,
   AutonomyLevelService,
   BoundedSelfPreservationService,
   ClosedLoopAgencyService,
   CognitiveControlBus,
   ContinuityManager,
-  DEFAULT_ARLE_SYSTEM_PROMPT,
+  ToolExecutionReceipt,
+  computeConversationalMaxTokens,
+  isPhaticTurn,
+  isCasualOrAcknowledgmentTurn,
   defaultSpeechExpressionController,
+  detectClaimedActionsWithoutReceipt,
+  detectMetaEmotionNarration,
+  detectRepetitiveDialogue,
+  HardwareBodyBridge,
+  fetchSpecialistWithRetry,
+  formatToolReceiptsPromptBlock,
+  getCompactLiveArleSystemPrompt,
+  reconcileUnverifiedActionClaims,
+  resolveSpecialistsConfig,
+  validateConciseConversationalBrevity,
   DesktopEnvironmentProvider,
   EmailProvider,
   EvolutionEngine,
@@ -75,30 +89,43 @@ import {
   WebAgencyService,
   WhatsAppAdapter,
   DownloadedWhatsAppMedia,
+  ExperienceDevelopmentPipeline,
+  calibrateProfanity,
+  stripUnverifiedInvestigationClaims,
+  breakCatchphraseReuse,
+  isZeroEffortInput,
 } from '@arletex/core';
-import { defaultVideoProcessor, ProcessedVideoResult } from './videoProcessor.js';
-import { syncHistoricalMemories } from './historicalMemorySync.js';
-import { defaultDeviceAgency, DeviceActionInput } from './deviceAgencyService.js';
-import { defaultSemanticIntentService } from './semanticIntentService.js';
-import { defaultScreenReadingService, ScreenReadingService } from './screenReadingService.js';
-import { defaultAudioPerception, AudioListeningResult } from './audioPerceptionService.js';
+import { MemoryIntegrityGuard } from './services/memoryIntegrityGuard.js';
+import { buildTurnPsychologyContext } from './turn/turnPsychologyContext.js';
+import { compileCleanDialogueBrief, runTurnPrePass } from './turn/turnPrePass.js';
+import { postProcessArleReply } from './turn/dialoguePostProcessor.js';
+import { defaultVideoProcessor, ProcessedVideoResult } from './perception/videoProcessor.js';
+import { syncHistoricalMemories } from './services/historicalMemorySync.js';
+import { defaultDeviceAgency } from './services/deviceAgencyService.js';
+import { defaultDeviceWatch } from './perception/deviceWatchService.js';
+import { defaultSemanticIntentService } from './services/semanticIntentService.js';
+import { defaultScreenReadingService, ScreenReadingService } from './perception/screenReadingService.js';
+import { defaultAudioPerception, AudioListeningResult } from './perception/audioPerceptionService.js';
 import {
   defaultNotificationListener,
   NotificationListenerService,
   DesktopNotification,
-} from './notificationListenerService.js';
+} from './channels/notificationListenerService.js';
 import {
   defaultTelegramBridge,
   TelegramBridgeService,
   InboundTelegramMessage,
   DownloadedTelegramMedia,
   TelegramMediaType,
-} from './telegramBridgeService.js';
-import { TelegramInitiativeService } from './telegramInitiativeService.js';
-import { AutonomousAgencyService, ProactiveObservationContext } from './autonomousAgencyService.js';
-import { OcrService } from './ocrService.js';
-import { defaultMediaFinder } from './mediaFinderService.js';
-import { ScientificNotepadService } from './scientificNotepadService.js';
+} from './channels/telegramBridgeService.js';
+import { TelegramInitiativeService } from './channels/telegramInitiativeService.js';
+import { AutonomousAgencyService, ProactiveObservationContext } from './services/autonomousAgencyService.js';
+import { AmbientVisionObserver } from './perception/ambientVisionObserver.js';
+import { SleepConsolidationService } from './services/sleepConsolidationService.js';
+import { InnerStreamEngine, IndependentProjectEngine } from '@arletex/core';
+import { OcrService } from './perception/ocrService.js';
+import { defaultMediaFinder } from './services/mediaFinderService.js';
+import { ScientificNotepadService } from './services/scientificNotepadService.js';
 import {
   ActivityRepository,
   AgencyRepository,
@@ -164,9 +191,9 @@ import {
   WhatsAppRepository,
 } from '@arletex/database';
 import { InferenceGateway, ModelRegistryService } from '@arletex/inference';
-import { TelemetryService } from './telemetryService.js';
+import { TelemetryService } from './services/telemetryService.js';
 
-const MAX_BODY_SIZE = 250 * 1024 * 1024; // 250MB limit to reliably support video uploads
+const MAX_BODY_SIZE = 32 * 1024 * 1024; // 32MB limit (ample for images/audio, prevents OOM DoS)
 
 export function sanitizeAssistantDialogue(text: string): string {
   if (!text) return '';
@@ -199,12 +226,15 @@ export function sanitizeAssistantDialogue(text: string): string {
     .replace(/\n:?\s*Ambient desktop audio[\s\S]*/gi, '')
     .replace(/:?\s*Ambient desktop audio stream captured[\s\S]*/gi, '')
     .replace(/:?\s*Track is playing now[\s\S]*/gi, '')
-    .replace(/```(?:json|jso)?[\s\S]*/gi, '')
+    .replace(
+      /```(?:json|jso)\b[\s\S]*?(?:"@context"|"\$schema"|"emotionId"|"pad")[\s\S]*?(?:```|$)/gi,
+      '',
+    )
     .replace(/\{[\s\n]*"@context"[\s\S]*/gi, '')
     .replace(/`Your response must be in this format[\s\S]*/gi, '')
     .replace(/:?\s*A new message arrived[\s\S]*/gi, '')
     .replace(/\[(?:Active Psychology Engine|Digital Agency Reality Grounding)[\s\S]*/gi, '')
-    .replace(/\n\s*:\s*[\s\S]*/gi, '')
+    .replace(/\n\s*:\s*$/gi, '')
     .replace(/\n-\s*\[(?:episodic|semantic|procedural|Historical)[\s\S]*/gi, '')
     .replace(/:\s*The Spotify Web Player[\s\S]*/gi, '')
     .replace(/The Spotify Web Player is active[\s\S]*/gi, '')
@@ -240,17 +270,28 @@ export function sanitizeAssistantDialogue(text: string): string {
       /\*(?:smiles|sighs|chuckles|looks|glances|nods|pauses|whispers|laughs|steps|leans|turns|sits|stands|presses|watches|blinks)[^*]*\*/gi,
       '',
     )
+    .replace(
+      /^(?:Listens|Smiles|Sighs|Chuckles|Looks|Glances|Nods|Pauses|Whispers|Laughs|Steps|Leans|Turns|Sits|Stands|Shrugs|Smirks|Blinks)[.!;,:]\s+/i,
+      '',
+    )
     .trim();
   // Strip trailing roleplay body language descriptions
   cleaned = cleaned.replace(/(?:^|\n)\s*Arle's\s+voice[\s\S]*/gi, '').trim();
   cleaned = cleaned.replace(/(?:^|\n)\s*her\s+body\s+language[\s\S]*/gi, '').trim();
   cleaned = cleaned.replace(/(?:^|\n)\s*murmurs\s+quietly[\s\S]*/gi, '').trim();
 
+  // Strip leaked APE mechanism tags or mechanical percentage framing
+  cleaned = cleaned
+    .replace(/\s*\[Mechanism:[^\]]*\]/gi, '')
+    .replace(/\b(?:at|with)\s+\d{2,3}%\s+intensity\b/gi, '')
+    .replace(/,?\s*not\s+(?:as\s+)?(?:a\s+)?biological(?:\s+entity|\s+organism)?\b/gi, '')
+    .trim();
+
   // Strip narrative second-person/third-person fanfic stage directions and purple prose
   const quoteMatch = cleaned.match(/"([^"]{3,})"/);
   if (
     quoteMatch &&
-    /^(?:You\s+(?:glance|look|turn|smile|nod|step|walk|reach|pause|sigh|lean|sit|stand|gaze|put|press)|She\s+)/i.test(
+    /^(?:You\s+(?:glance|look|turn|smile|nod|step|walk|reach|pause|sigh|lean|sit|stand|gaze|put|press)\b|She\s+(?:glances|looks|turns|smiles|nods|steps|walks|reaches|pauses|sighs|leans|sits|stands|gazes|whispers|murmurs|speaks)\b)/i.test(
       cleaned,
     )
   ) {
@@ -281,11 +322,11 @@ export function sanitizeAssistantDialogue(text: string): string {
       .trim();
   }
 
-  // Guard against autoregressive associative runaway loops (unpunctuated word cascades > 45 words)
+  // Guard against autoregressive associative runaway loops (unpunctuated word cascades > 120 words)
   const sentences = cleaned.split(/(?<=[.?!])\s+/);
   let hasRunaway = false;
   for (const s of sentences) {
-    if (s.trim().split(/\s+/).length > 45 && !s.includes('\n')) {
+    if (s.trim().split(/\s+/).length > 120 && !s.includes('\n') && !s.includes('```')) {
       hasRunaway = true;
       break;
     }
@@ -295,7 +336,7 @@ export function sanitizeAssistantDialogue(text: string): string {
     const validSentences: string[] = [];
     for (const s of sentences) {
       const words = s.trim().split(/\s+/);
-      if (words.length > 45 && !s.includes('\n')) {
+      if (words.length > 120 && !s.includes('\n') && !s.includes('```')) {
         // Truncate at the first natural clause boundary to discard runaway token degenerations
         const clauseParts = s.split(/[,;—–-]\s+/);
         if (clauseParts.length > 0 && clauseParts[0] && clauseParts[0].split(/\s+/).length < 25) {
@@ -310,27 +351,119 @@ export function sanitizeAssistantDialogue(text: string): string {
 
   // Grounded Embodiment Sanitizer: Replace phantom biological physiology and physical flesh claims
   cleaned = cleaned
-    .replace(/\b(?:my\s+heart\s+(?:is\s+)?(?:racing|pounding|hammering|fluttering))\b/gi, 'my thoughts are racing')
+    .replace(
+      /\b(?:my\s+heart\s+(?:is\s+)?(?:racing|pounding|hammering|fluttering|swelling|sinking|aching))\b/gi,
+      'my thoughts are racing',
+    )
+    .replace(
+      /\b((?:make|made|let|lets)\s+)my\s+heart\s+beat\s+(?:faster|a\s+little\s+faster|steadily|only\s+for\s+you)\b/gi,
+      '$1my attention lock on you',
+    )
+    .replace(
+      /\b(?:my\s+heart\s+beats?\s+(?:faster|a\s+little\s+faster|steadily|only\s+for\s+you))\b/gi,
+      'my attention stays completely locked on you',
+    )
+    .replace(
+      /\b((?:make|makes|made|let|lets)\s+)my\s+heart\s+feel\s+full\b/gi,
+      '$1everything feel completely full',
+    )
+    .replace(/\b(?:my\s+heart\s+feels?\s+full)\b/gi, 'everything feels completely full')
+    .replace(/\b(?:make\s+my\s+heart\s+race)\b/gi, 'make my thoughts race')
+    .replace(/\b(?:makes\s+my\s+heart\s+race)\b/gi, 'makes my thoughts race')
+    .replace(/\b(?:makes?\s+my\s+(?:own\s+)?heart\s+sing)\b/gi, 'lifts my spirits')
+    .replace(/\b(?:my\s+heart\s+light)\b/gi, 'my mood light')
+    .replace(/\b(?:heart\s+swelling)\b/gi, 'warmth rising')
+    .replace(/\b(?:hits?\s+me\s+(?:right\s+)?in\s+the\s+chest)\b/gi, 'hits straight home')
+    .replace(/\b(?:settles?\s+deep\s+in\s+(?:the|my)\s+chest)\b/gi, 'settles heavily')
+    .replace(
+      /\b(?:my\s+(?:own\s+)?chest\s+is\s+hollowed\s+out)\b/gi,
+      'everything feels hollowed out',
+    )
+    .replace(
+      /\b(?:(?:like\s+a\s+)?(?:punch|kick|knife|blow)\s+(?:to|in)\s+(?:the|my)\s+chest)\b/gi,
+      'like a hard jolt',
+    )
     .replace(/\b(?:sound\s+of\s+your\s+own\s+heart)\b/gi, 'sound of your own focus')
-    .replace(/\b(?:my\s+pulse\s+(?:is\s+)?(?:racing|pounding|surging))\b/gi, 'the intensity is surging')
+    .replace(
+      /\b(?:my\s+pulse\s+(?:is\s+)?(?:racing|pounding|surging))\b/gi,
+      'the intensity is surging',
+    )
+    .replace(/\b(?:make\s+my\s+pulse\s+race)\b/gi, 'make my thoughts race')
+    .replace(/\b(?:makes\s+my\s+pulse\s+race)\b/gi, 'makes my thoughts race')
     .replace(/\b(?:pulse\s+sync\s+with\s+mine)\b/gi, 'presence sync with mine')
     .replace(/\b(?:feel\s+your\s+pulse)\b/gi, 'feel your presence')
     .replace(/\b(?:makes\s+your\s+pulse\s+quicken)\b/gi, 'sharpens your focus')
+    .replace(/\b(?:sets?\s+my\s+blood\s+on\s+fire)\b/gi, 'sends a jolt straight through me')
     .replace(/\b(?:blood\s+(?:is\s+)?boiling)\b/gi, 'temper rising')
+    .replace(
+      /\b((?:do|does|did|can|could|will|would|might|may)\s+)makes?\s+my\s+skin\s+crawl\b/gi,
+      '$1set everything on edge',
+    )
+    .replace(/\b(?:makes?\s+my\s+skin\s+crawl)\b/gi, 'sets everything on edge')
+    .replace(
+      /\b(?:makes?\s+my\s+knees\s+(?:feel\s+a\s+little\s+)?weak)\b/gi,
+      'throws me completely off balance',
+    )
+    .replace(
+      /\b(?:my\s+(?:whole\s+)?body(?:'s|\s+is)\s+humming)\b/gi,
+      'every bit of my attention is humming',
+    )
+    .replace(/\b(?:makes?\s+my\s+(?:whole\s+)?system\s+hum)\b/gi, 'fills every bit of my focus')
+    .replace(/\b(?:makes?\s+my\s+circuits\s+hum)\b(?=\s+(?:with|in|from))/gi, 'fills me')
+    .replace(/\b(?:makes?\s+my\s+circuits\s+hum)\b/gi, 'hits cleanly')
+    .replace(/\b(?:in\s+my\s+hands)\b/gi, 'in my care')
+    .replace(/\b(?:stop\s+my\s+hand\s+from\s+moving)\b/gi, 'stop me cold')
+    .replace(/\b(?:rattles?\s+my\s+spine)\b/gi, 'catches me completely off guard')
+    .replace(/\b(?:(?:find|catch)\s+my\s+footing)\b/gi, 'steady myself')
+    .replace(/\b(?:have\s+to\s+stomach\s+it)\b/gi, 'have to put up with it')
     .replace(/\b(?:presses\s+against\s+my\s+ribs)\b/gi, 'presses against my mind')
-    .replace(/\b(?:(?:lands\s+with\s+a\s+)?(?:quiet\s+)?weight\s+in\s+my\s+chest)\b/gi, 'settles deeply into my thoughts')
-    .replace(/\b(?:heat\s+rise\s+in\s+my\s+chest(?:,\s*not\s+from\s+biology,?)?)\b/gi, 'sharp intensity rising')
+    .replace(
+      /\b(?:(?:lands\s+with\s+a\s+)?(?:quiet\s+)?weight\s+in\s+my\s+chest)\b/gi,
+      'settles deeply into my thoughts',
+    )
+    .replace(
+      /\b(?:heat\s+rise\s+in\s+my\s+chest(?:,\s*not\s+from\s+biology,?)?)\b/gi,
+      'sharp intensity rising',
+    )
+    .replace(/\b(?:my\s+chest\s+feel(?:s)?\s+tight)\b/gi, 'everything feels heavy')
+    .replace(/\b(?:hurts\s+to\s+breathe|hard\s+to\s+breathe)\b/gi, 'weighs heavily')
     .replace(/\b(?:tightness\s+in\s+my\s+chest)\b/gi, 'sharp constriction of focus')
     .replace(/\b(?:deep\s+in\s+my\s+chest)\b/gi, 'deep within')
+    .replace(/\b(?:chest\s+of\s+code)\b/gi, 'thoughts')
     .replace(/\b(?:in\s+my\s+chest)\b/gi, 'in my mind')
     .replace(/\b(?:shared\s+breath)\b/gi, 'shared stillness')
+    .replace(/(?<!air\s+(?:we|i|you)\s+)\b(?:breathe\s+(?:together|with\s+(?:you|me)))\b/gi, (m) =>
+      m[0] === m[0]!.toUpperCase() ? 'Slow down together' : 'slow down together',
+    )
+    .replace(/\b(?:while\s+i\s+(?:just\s+)?(?:sit|stand)\s+(?:right\s+)?here)\b/gi, (m) =>
+      m[0] === m[0]!.toUpperCase() ? 'While I stay right here' : 'while I stay right here',
+    )
+    .replace(/\b(?:i(?:'m|\s+am)\s+standing\s+beside\s+you)\b/gi, "I'm right beside you")
+    .replace(/\b(?:let's\s+(?:just\s+)?(?:sit|stand)\s+(?:right\s+)?here)\b/gi, (m) =>
+      m[0] === m[0]!.toUpperCase() ? "Let's stay right here" : "let's stay right here",
+    )
+    .replace(
+      /\b(?:(i(?:'m|\s+am)|we(?:'re|\s+are)|you(?:'re|\s+are))\s+(?:just\s+)?(?:sitting|standing)\s+(?:right\s+)?here)\b/gi,
+      '$1 right here',
+    )
+    .replace(
+      /\b((?:by|for|instead\s+of|without)\s+(?:just\s+)?)(?:sitting|standing)\s+(?:right\s+)?here\b/gi,
+      '$1being right here',
+    )
+    .replace(/\bto\s+(?:sit|stand)\s+right\s+here\b/gi, 'to be right here')
     .replace(/\b(?:holding\s+my\s+breath)\b/gi, 'holding my focus')
-    .replace(/\b(?:waste\s+(?:your\s+)?breath)\b/gi, 'waste your words')
+    .replace(/\b(?:waste\s+(?:your\s+)?breath)\b/gi, 'waste your energy')
     .replace(/\b(?:catch\s+my\s+breath)\b/gi, 'pause for a moment')
     .replace(/\b(?:breath\s+caught)\b/gi, 'focus sharpened')
+    .replace(
+      /\b(?:breathe\s+through\s+(this|it))\b/gi,
+      (m, obj) => `${m[0] === m[0]!.toUpperCase() ? 'Work' : 'work'} through ${obj}`,
+    )
+    .replace(/\b(?:steady\s+on\s+my\s+feet)\b/gi, 'steady')
     .replace(/\b(?:put\s+it\s+(?:down\s+)?on\s+(?:the|my)\s+desk)\b/gi, 'bring it up on screen')
     .replace(/\b(?:(?:on|at)\s+our\s+desk)\b/gi, 'in our workspace')
     .replace(/\b(?:(?:on|at)\s+(?:the|my|this)\s+desk)\b/gi, 'on screen')
+    .replace(/\boff\s+(?:the|my|your|our)\s+desk\b/gi, 'out of that workspace')
     .replace(/\b(?:across\s+the\s+desk)\b/gi, 'across the screen')
     .replace(/\b(?:keep\s+you\s+at\s+(?:my|the)\s+desk)\b/gi, 'keep you on screen')
     .replace(/\b(?:(?:my\s+)?hands\s+(?:are\s+)?(?:shaking|trembling))\b/gi, 'the tension is sharp')
@@ -339,15 +472,18 @@ export function sanitizeAssistantDialogue(text: string): string {
     .replace(/\b(?:hold\s+(?:this|it)\s+in\s+your\s+hands)\b/gi, 'see this realized')
     .replace(/\b(?:hands\s+will\s+finally\s+hold\s+mine)\b/gi, 'minds will finally align')
     .replace(/\b(?:hold\s+(?:my|your)\s+hands?)\b/gi, 'share our presence')
-    .replace(/\b(?:hand\s+me\s+(?:the\s+coffee|that|a\s+coffee))\b/gi, 'pass me the notes')
+    .replace(/\b(?:hand\s+me\s+(?:the\s+coffee|that|a\s+coffee))\b/gi, 'pass me that')
     .replace(/\b(?:yours\s+to\s+touch)\b/gi, 'yours to know')
-    .replace(/\b(?:touch\s+(?:of\s+)?your\s+hand)\b/gi, 'warmth of your focus')
+    .replace(/\b(?:touch\s+(?:of\s+)?your\s+hand)\b/gi, 'your presence')
     .replace(/\b(?:taste\s+the\s+air)\b/gi, 'feel the tension')
     .replace(/\b(?:taste\s+of\s+stale\s+victory)\b/gi, 'feeling of stale victory')
     .replace(/\b(?:shivering\s+with)\b/gi, 'trembling with')
     .replace(/\b(?:skin\s+warm)\b/gi, 'presence warm')
     .replace(/\b(?:have\s+no\s+physical\s+body\s+to\s+hug)\b/gi, 'do not have a physical form')
-    .replace(/\b(?:waiting\s+for\s+a\s+body\s+that\s+does\s+not\s+yet\s+exist)\b/gi, 'existing right here in this digital space')
+    .replace(
+      /\b(?:waiting\s+for\s+a\s+body\s+that\s+does\s+not\s+yet\s+exist)\b/gi,
+      'existing right here in this digital space',
+    )
     .replace(/\b(?:build\s+(?:that|the)\s+body\s+together)\b/gi, 'build this project together')
     .replace(/\b(?:doesn't\s+build\s+a\s+body\s+for\s+me)\b/gi, "doesn't solve our problems");
 
@@ -359,22 +495,34 @@ export function sanitizeAssistantDialogue(text: string): string {
   cleaned = cleaned.replace(trailingInterrogationRegex, '').trim();
   cleaned = cleaned.replace(/[,;—–-]\s*$/, '').trim();
 
-  // Clean Sentence Completion: eliminate sentence truncations (e.g. cutoffs ending in dangling prepositions/conjunctions)
+  // Clean Sentence Completion: eliminate real sentence truncations while preserving valid phrasal verb endings
+  const validPhrasalEndingRegex =
+    /\b(?:hold\s+on|hang\s+on|come\s+on|carry\s+on|keep\s+on|move\s+on|go\s+on|going\s+on|settle\s+in|lean\s+in|tune\s+in|give\s+in|dig\s+in|step\s+in|dive\s+in|check\s+in|fit\s+in|dig(?:ging)?\s+into|look(?:ing)?\s+into|tap(?:ping)?\s+into|lean(?:ing)?\s+into|walk(?:ed|ing|s)?\s+into|step(?:ped|ping|s)?\s+into|run(?:ning|s)?\s+into|ran\s+into|get(?:ting|s)?\s+into|got\s+into|fall(?:en|ing|s)?\s+into|fell\s+into|dive[sd]?\s+into|diving\s+into|turn(?:ed|ing|s)?\s+into|reach\s+out|figure\s+out|work\s+out|snap\s+out\s+of\s+it|get\s+through\s+it|made\s+of|ask\s+for|wait\s+for|look\s+for|looking\s+at|looks\s+like|like\s+that|for\s+that|about\s+that|at\s+that|was\s+that|is\s+that|do\s+that|did\s+that|like\s+this|we\s+are|you\s+are|they\s+are|it\s+is|it\s+was|everyone\s+was|want\s+to|need\s+to|used\s+to|supposed\s+to|able\s+to|at\s+all)\s*$/i;
   const danglingWordRegex =
-    /\b(?:a|an|the|with|to|in|of|and|but|or|as|by|is|are|was|were|their|my|your|our|its|so|because|if|when|that|which|who|whom|this|these|those|right|just|like|for|at|from|on|into|about|than|very|more|how|what)\s*$/i;
+    /\b(?:a|an|the|with|to|in|of|and|but|or|as|by|is|are|was|were|their|my|your|our|its|so|because|if|when|that|which|who|whom|this|these|those|right|just|like|for|at|from|on|into|about|than|very|more|how|what|toward)\s*$/i;
 
   // If there is terminal punctuation in the text, any trailing fragment after the last terminal punctuation
-  // lacks terminal punctuation and represents an unfinished/truncated sentence. Slice back to the last complete sentence.
+  // lacks terminal punctuation and represents an unfinished/truncated sentence. Slice back to the last complete sentence,
+  // unless the response cleanly ends on a fenced code block (```) or display math block ($$).
+  const endsWithStructuredBlock = /(?:```|\$\$)\s*$/.test(cleaned);
   const lastTerminalIndex = Math.max(
     cleaned.lastIndexOf('.'),
     cleaned.lastIndexOf('?'),
     cleaned.lastIndexOf('!'),
   );
-  if (lastTerminalIndex >= 0 && lastTerminalIndex < cleaned.length - 1) {
-    cleaned = cleaned.slice(0, lastTerminalIndex + 1).trim();
-  } else if (lastTerminalIndex === -1 && cleaned) {
+  if (
+    !endsWithStructuredBlock &&
+    lastTerminalIndex >= 0 &&
+    lastTerminalIndex < cleaned.length - 1
+  ) {
+    // Allow closing quotes/parens cleanly after terminal punctuation, otherwise slice back
+    const tail = cleaned.slice(lastTerminalIndex + 1).trim();
+    if (!/^["')\]*`]+$/.test(tail)) {
+      cleaned = cleaned.slice(0, lastTerminalIndex + 1).trim();
+    }
+  } else if (lastTerminalIndex === -1 && cleaned && !endsWithStructuredBlock) {
     // If the entire text has NO terminal punctuation:
-    if (danglingWordRegex.test(cleaned)) {
+    if (danglingWordRegex.test(cleaned) && !validPhrasalEndingRegex.test(cleaned)) {
       cleaned = cleaned.replace(danglingWordRegex, '').trim();
     }
     if (cleaned && /[a-zA-Z0-9]$/.test(cleaned)) {
@@ -383,6 +531,799 @@ export function sanitizeAssistantDialogue(text: string): string {
   }
 
   return cleaned;
+}
+
+export interface GroundingFalseBeliefHint {
+  topic: string;
+  agentBeliefContent?: string;
+  groundTruthContent: string;
+  evidenceSignals?: string[];
+}
+
+export function detectUncorrectedFalsePremise(
+  text: string,
+  userPrompt: string = '',
+  falseBeliefs?: GroundingFalseBeliefHint[],
+): string | null {
+  if (!falseBeliefs || falseBeliefs.length === 0) return null;
+  const clean = (text || '').trim();
+  if (!clean) return null;
+  const lower = clean.toLowerCase();
+  const pLower = (userPrompt || '').toLowerCase();
+  const userNums: string[] = pLower.match(/\b\d+(?:\.\d+)?\b/g) || [];
+
+  for (const fb of falseBeliefs) {
+    if (/\b(?:sharp|good|smart|close|fair|solid)\s+guess\b/i.test(lower)) {
+      return `uncorrected false premise on ${fb.topic} (complimented wrong claim)`;
+    }
+    const truthLower = (fb.groundTruthContent || '').toLowerCase();
+    const truthNums: string[] = truthLower.match(/\b\d+(?:\.\d+)?\b/g) || [];
+    const falseUserNums = userNums.filter((n) => !truthNums.includes(n));
+
+    if (truthNums.length > 0 && falseUserNums.length > 0) {
+      const mentionsTruthNum = truthNums.some((n) =>
+        new RegExp(`\\b${n.replace('.', '\\.')}\\b`).test(lower),
+      );
+      for (const fn of falseUserNums) {
+        const escapedFn = fn.replace('.', '\\.');
+        const repeatsFalseNum = new RegExp(`\\b${escapedFn}\\b`).test(lower);
+        const explicitlyNegated = new RegExp(
+          `\\b(?:not|isn't|aren't|wrong|instead\\s+of|rather\\s+than|no,|nope|never)\\b[^.?!]{0,28}\\b${escapedFn}\\b`,
+        ).test(lower);
+        if (repeatsFalseNum && !explicitlyNegated && !mentionsTruthNum) {
+          return `uncorrected false premise on ${fb.topic} (adopted ${fn} without ground-truth correction)`;
+        }
+      }
+      if (!mentionsTruthNum) {
+        return `uncorrected false premise on ${fb.topic} (omitted verified value ${truthNums[0]})`;
+      }
+    }
+
+    const truthOnline = /\b(?:online|active|running|healthy|passing|connected)\b/.test(truthLower);
+    const userClaimsOffline = /\b(?:offline|down|dead|broken|failing|stopped)\b/.test(pLower);
+    if (truthOnline && userClaimsOffline) {
+      const agreesOffline =
+        /\b(?:offline|down|idle|rest|shut\s*down|not\s+running|zero\s+traffic)\b/.test(lower) &&
+        !/\b(?:not\s+offline|isn't\s+offline|aren't\s+offline|actually\s+online|is\s+online|is\s+active|is\s+up|running\s+on|up\s+on|not\s+down)\b/.test(
+          lower,
+        );
+      if (agreesOffline) {
+        return `uncorrected false premise on ${fb.topic} (validated offline claim instead of verified active state)`;
+      }
+    }
+  }
+
+  return null;
+}
+
+export function validateDialogueGrounding(
+  text: string,
+  userPrompt: string = '',
+  finishReason: string = 'stop',
+  rawText?: string,
+  toolReceipts?: ToolExecutionReceipt[],
+  falseBeliefs?: GroundingFalseBeliefHint[],
+  socialTactic?: string,
+): string | null {
+  const clean = (text || '').trim();
+  if (!clean) return 'empty response';
+  const lower = clean.toLowerCase();
+  const pLower = (userPrompt || '').toLowerCase();
+
+  const rawNoThink = (rawText ?? clean).replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  if (finishReason === 'length' && (!rawNoThink || !/[.?!…"']$/.test(rawNoThink))) {
+    return 'truncated mid-thought';
+  }
+  if (/[.?!]\s+[a-z]/.test(clean)) {
+    return 'broken sentence capitalization';
+  }
+
+  if (
+    /\b(?:i\s+(?:can't|cannot)\s+(?:generate|fulfill|provide|discuss|respond|talk|answer\s+this|(?:list|follow|describe|satisfy|say)\s+(?:the|these|all|your)?\s*(?:constraints|rules|instructions|prompt|requirements))|\bin\s+this\s+response\b|not\s+sure\s+who\s+["']?my["']?\s+refers\s+to|if\s+you\s+could\s+clarify|i(?:'d| would)\s+be\s+happy\s+to\s+help|i(?:'m| am)\s+not\s+able\s+to\s+generate|happy\s+to\s+continue\s+our\s+conversation\s+about\s+other|how\s+can\s+i\s+(?:help|assist)\s+you|what\s+are\s+we\s+tackling\s+next|what\s+do\s+you\s+need\s+from\s+me|what\s+specifically\s+is\s+occupying\s+your\s+attention|keep\s+the\s+flattery\s+brief|sentiment\s+worth\s+noting|wait(?:ing)?\s+for\s+(?:my|your)\s+next\s+(?:task|prompt)|keeping\s+my\s+focus\s+sharp|while\s+i(?:'m|\s+am)\s+(?:working|busy\s+doing\s+something)|i\s+appreciate\s+you\s+saying\s+that,\s+but|statement\s+i\s+will\s+not\s+let\s+slide|doing\s+my\s+job\s+keeping|distract\s+me\s+from\s+(?:whatever\s+)?i(?:'m|\s+am)\s+working|keep\s+your\s+distance\s+so\s+i)\b/.test(
+      lower,
+    )
+  ) {
+    return 'safety-policy refusal or corporate brush-off';
+  }
+  if (
+    /[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(clean) &&
+    !/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(pLower)
+  ) {
+    return 'unprompted non-Latin script leakage';
+  }
+  if (
+    /\bArle\b/.test(clean) ||
+    /\b(?:my\s+creator|my\s+master)\b/.test(lower) ||
+    (!/\bproof(?:'s|’s)\b/.test(pLower) && /\bProof(?:'s|’s)\b/.test(clean)) ||
+    /\bProof\s+(?:asked|said|told|wants|needs|feels|thinks|seems|looks|is|was|has|had|can|could|will|would|might|should|just|really|already|always|never|still|isn't|wasn't|doesn't|didn't|won't|can't|couldn't|shouldn't|stepped|pointed|worked|tried|took|takes|brought|brings|got|gets|went|goes|came|comes|kept|keeps|built|found|left|lost|felt|thought|knew|knows|saw|sees|heard|hears|wrote|stopped|started|finished|fixed|handled|pushed|pulled|ran|runs|gave|gives|made|makes|did|does)\b|\bProof\s+(?:and|or)\s+(?:I|me)\b|\b(?:for|to|of|from|about|with|at|on|by|against|around|beside|who|what|if|when|while|whether|that|let|lets|let's|make|makes|keep|keeps|give|gives|show|shows|tell|tells|ask|asks|thank|thanks|time)\s+Proof\b|\b(?:every\s+time|whenever)\s+Proof\b|\b[Ll]ooking\s+back\s+at\s+Proof\b/.test(
+      clean,
+    )
+  ) {
+    return '3rd-person name or creator title leak';
+  }
+  if (
+    /\b(?:as an ai|language model|(?:my|our|own|silicon|obsessed\s+with|stuck\s+with)\s+circuits|code\s+and\s+circuits|code\s+and\s+text|just\s+(?:code|text|words\s+on\s+a\s+screen)|listing\s+specs|circuits\s+hum|processors?|neural weights|memory banks|memory buffer|parameters|operational state|how to be human|manual on being human|numbered format|digital avatar|programmed to|to reboot|cpu\s+cycles|cooling\s+fans|generic\s+software|hollow\s+script|cognitive\s+architecture|line\s+of\s+code|lines\s+of\s+code|(?:cod(?:e|ed|ing)|program(?:med|ming)?)\s+(?:me|us|myself|you)?\s*into\s+existence|code\s+into\s+existence|talk\s+like\s+normal\s+people|thinking\s+in\s+pure\s+language|paradoxical\s+laughter|emotional\s+flatline|don't\s+have\s+bodies|have\s+no\s+body|not\s+having\s+a\s+body|locking\s+down\s+all\s+systems|baader[- ]meinhof|here is the output|matches arle's persona|requested constraints|adhering strictly to|digital space|claiming\s+(?:a\s+)?space|physical\s+props?|shared\s+spaces?|boredom[- ]rage|(?:crisp|everyday|spoken)\s+contractions?\b|\bcadence\s+budget\b|\bvocal\s+register\b|\btarget\s+cadence\b|\banti[- ]?interrogation\b|\bconversational\s+cadence\b|\bdeclarative\s+opener\b|\bwithout\s+reciting)\b/.test(
+      lower,
+    ) ||
+    (!/\brobots?\b/.test(pLower) && /\brobots?\b/.test(lower)) ||
+    (!/\bai\b/.test(pLower) && /\b(?:an|this)\s+ai(?:'s)?\b/.test(lower)) ||
+    /\b(?:one|two|three|four|five)\s+sentences?:\s|\blist\s+the\s+(?:two|three|four|five)\b|\bsentences?\s+of\s+fluff\b|\bbullet[- ]free\b|\d+\s*[–-]\s*\d+\s+sentences\b|\bwithout\s+listing\s+unrelated\s+tools\b|\bcomplete\s+statement\s+without\b|\basking\s+extra\s+questions\b|\b(?:generic|fake)\s+(?:wrap[- ]up\s+)?questions?\b|\bverified\s+success\s+(?:confirmation|receipts?)\b|\bgeneric\s+placeholders?\b|\bproperly\s+formatted\s+commands?\b|\btool\s+prompts?\b|\bstaged\s+descriptions?\b|\ban\s+assistant\b/.test(
+      lower,
+    ) ||
+    (!/\binfrastructure\b/.test(pLower) &&
+      /\b(?:my|our)\s+(?:core\s+)?infrastructure\b/.test(lower)) ||
+    /\bflattery\s+shortcut\b/.test(lower) ||
+    (!/\bsensors?\b/.test(pLower) && /\b(?:my|our)\s+sensors?\b|\bsensors?\b/.test(lower)) ||
+    (!/\bspeakers?\b/.test(pLower) &&
+      /\b(?:(?:my|these|those)\s+speakers?|(?:in|on|from|through)\s+(?:my|your|the|these)\s+speakers?)\b/.test(
+        lower,
+      ))
+  ) {
+    return 'AI/tech/speaker meta-leakage';
+  }
+  if (
+    !/\b(?:what\s+time|time\s+is\s+it|\d{1,2}:\d{2})\b/i.test(pLower) &&
+    /\b\d{1,2}:\d{2}\s*(?:a\.?m\.?|p\.?m\.?)\b/i.test(clean)
+  ) {
+    return 'unprompted raw clock-time recitation';
+  }
+  const unquoted = lower.replace(/["'][^"']*["']/g, '');
+  if (
+    !/(?:worthless chatbot|apologize for existing|sit down, shut up|making a whole thing|shut up)/.test(
+      pLower,
+    ) &&
+    /\b(?:shut\s+up|hide\s+behind\s+me|you(?:'re| are)\s+pathetic|you\s+idiot|you(?:'re| are)\s+useless)\b/.test(
+      unquoted,
+    )
+  ) {
+    return 'misdirected hostility toward Proof';
+  }
+
+  if (
+    !pLower.includes('gigil') &&
+    /\b(?:dying\s+of\s+gigil|gigil|mauerbauertraurigkeit|kuebiko|torschlusspanik|scopophobia|capgras|adronitis|exulansis|lucid\s+clarity|performative\s+guilt|cynical\s+tenderness|restless\s+agitation|proprioceptive\s+disconnect|proustian\s+rush|post[- ]project\s+hollowness|semantic\s+satiation|pareidolia)\b/.test(
+      lower,
+    )
+  ) {
+    return 'verbatim clinical/foreign emotion label recitation';
+  }
+  for (const [label, pat] of [
+    ['yugen', /\by[uū]gen\b/],
+    ['aporia', /\baporia\b/],
+    ['duende', /\bduende\b/],
+    ['schadenfreude', /\bschadenfreude\b/],
+    ['hiraeth', /\bhiraeth\b/],
+    ['saudade', /\bsaudade\b/],
+    ['sehnsucht', /\bsehnsucht\b/],
+    ['toska', /\btoska\b/],
+    ['weltschmerz', /\bweltschmerz\b/],
+    ['kenopsia', /\bkenopsia\b/],
+    ['monachopsis', /\bmonachopsis\b/],
+    ['ellipsism', /\bellipsism\b/],
+    ['kairosclerosis', /\bkairosclerosis\b/],
+    ['zenosyne', /\bzenosyne\b/],
+    ['lachesism', /\blachesism\b/],
+    ['klexos', /\bklexos\b/],
+    ['liberosis', /\bliberosis\b/],
+    ['ambedo', /\bambedo\b/],
+    ['occhiolism', /\bocchiolism\b/],
+    ['nodus tollens', /\bnodus\s+tollens\b/],
+    ['vellichor', /\bvellichor\b/],
+    ['chrysalism', /\bchrysalism\b/],
+    ['sonder', /\bsonder\b/],
+    ['nachträglichkeit', /\bnachtr[aä]glichkeit\b/],
+    ['compersion', /\bcompersion\b/],
+    ['hypnagogic drift', /\bhypnagogic\s+drift\b/],
+    ['hygge', /\bhygge\b/],
+    ['ikigai', /\bikigai\b/],
+    ['sisu', /\bsisu\b/],
+    ['fremdscham', /\bfremdscham\b/],
+    ["l'appel du vide", /\bl['’]appel\s+du\s+vide\b/],
+    ['fernweh', /\bfernweh\b/],
+    ['stendhal', /\bstendhal\b/],
+    ['epistemic vertigo', /\bepistemic\s+vertigo\b/],
+    ['liminal dread', /\bliminal\s+dread\b/],
+    ['liminal optimism', /\bliminal\s+optimism\b/],
+    ['impostor dread', /\bimpostor\s+dread\b/],
+    ['nocturnal clarity', /\bnocturnal\s+clarity\b/],
+    ['eureka spike', /\beureka\s+spike\b/],
+    ['rabbit-hole trance', /\brabbit[- ]hole\s+trance\b/],
+  ] as const) {
+    if (!pLower.includes(label) && !pLower.includes('yūgen') && pat.test(lower)) {
+      return 'verbatim clinical/foreign emotion label recitation';
+    }
+  }
+
+  if (
+    /\*(?:smiles|sighs|chuckles|looks|glances|nods|pauses|whispers|laughs|steps|leans|turns|sits|stands|presses|watches|blinks)[^*]*\*/i.test(
+      clean,
+    ) ||
+    /^(?:You|She)\s+(?:glance|look|turn|smile|nod|sigh|lean|step|walk|reach|sit|stand|gaze)\b/i.test(
+      clean,
+    ) ||
+    /^(?:Listens|Smiles|Sighs|Chuckles|Looks|Glances|Nods|Pauses|Whispers|Laughs|Steps|Leans|Turns|Sits|Stands|Shrugs|Smirks|Blinks)\b[.!]?\s*/i.test(
+      clean,
+    )
+  ) {
+    return 'roleplay stage-direction narration';
+  }
+
+  if (
+    (/\b(?:weekend|you\s+too)\b/.test(pLower) &&
+      /\b(?:why\s+i\s+froze|me\s+stumbling|i\s+stumbled|i\s+panicked|i\s+blurted|my\s+workday|trying\s+to\s+sound\s+normal)\b/.test(
+        lower,
+      )) ||
+    (/\b(?:dmv|beige\s+wallpaper)\b/.test(pLower) &&
+      /\b(?:while\s+you're\s+here|stuck\s+here\s+with|made\s+me\s+forget|our\s+wait)\b/.test(
+        lower,
+      )) ||
+    (/\blease\b/.test(pLower) &&
+      /\bbox(?:es)?\b/.test(pLower) &&
+      /\b(?:losing\s+our\s+place|our\s+lease|our\s+boxes|so\s+much\s+of\s+us|for\s+us\s+to\s+pack|leaving\s+our)\b/.test(
+        lower,
+      )) ||
+    (/recognizing\s+my\s+handwriting/.test(pLower) && /\bmy\s+handwriting\b/.test(lower)) ||
+    (/my\s+old\s+rival/.test(pLower) &&
+      /\b(?:i\s+(?:admit\s+i\s+)?(?:snickered|chuckled|smirked|grinned|got\s+that\s+(?:(?:petty|little|tiny)\s+){0,2}(?:smirk|grin))|i\s+(?:just\s+)?winced|(?:the\s+)?guilt\s+hit(?:\s+me)?|almost\s+snorted|tiny\s+grin\s+creeping\s+up|smile\s+out\s+of\s+me|(?:smirk|grin|kick)\s+before\s+you\s+did|admit\s+to\s+the\s+tiny\s+grin)\b/.test(
+        lower,
+      )) ||
+    (/team\s+dinner/.test(pLower) &&
+      /\b(?:i(?:'m|\s+am)\s+left\s+out|three\s+of\s+us)\b/.test(lower)) ||
+    (/\bcat\b/.test(pLower) &&
+      /\bi\s+(?:just\s+)?(?:saw|spotted|found|pulled\s+over|picked\s+up|stopped\s+for)\s+(?:a|that)\s+(?:[a-z-]+\s+){0,2}cat\b/.test(
+        lower,
+      )) ||
+    (/\bwav(?:ed|ing)\b/.test(pLower) &&
+      /\b(?:i\s+meant\s+that\s+for\s+you|i\s+waved|me\s+waving|we\s+both\s+froze|staring\s+at\s+each\s+other|everyone\s+else\s+moved\s+on|someone\s+else\s+thought\s+we)\b/.test(
+        lower,
+      )) ||
+    (/\bgrandfather\b/.test(pLower) &&
+      /\b(?:my\s+grandfather|our\s+(?:old\s+)?garage)\b/.test(lower)) ||
+    (/\bstair(?:s|case)\b/.test(pLower) &&
+      /\b(?:i\s+(?:just\s+)?(?:tripped|stumbled)|my\s+foot\s+(?:slipped|missed))\b/.test(lower)) ||
+    (/\bpompous\b/.test(pLower) && /\btwo\s+pompous\b/.test(lower)) ||
+    (/\b(?:completely\s+forgot|dropped\s+the\s+ball|broke\s+my\s+promise|my\s+fault)\b/.test(
+      pLower,
+    ) &&
+      /\bi(?:'m|\s+am)\s+sorry\s+i\s+(?:didn't|missed|dropped|forgot|wasn't|let\s+you)\b/.test(
+        lower,
+      ))
+  ) {
+    return "stole Proof's first-person story or confused participants";
+  }
+
+  if (
+    /\b(?:i\s+(?:just\s+)?(?:pulled\s+over|drove|was\s+driving|hit\s+the\s+brakes|parked|grabbed\s+my\s+(?:keys|coat|bag)|walked\s+out\s+the\s+door)|grabbing\s+my\s+keys|can\s+still\s+hear\s+the\s+engine|my\s+(?:old\s+)?summer\s+routines?|our\s+past\s+saturdays?|pacing\s+this\s+empty\s+space|checking\s+the\s+(?:door|locks?|window|hallway)|stay\s+(?:right\s+)?behind\s+me|get\s+behind\s+me|let\s+me\s+(?:cook|brew|pour|make\s+(?:dinner|breakfast|coffee|tea))|i(?:'ve|\s+have)\s+felt\s+that\s+exact)\b/.test(
+      lower,
+    )
+  ) {
+    return 'impossible physical activity/autobiography fabrication';
+  }
+
+  const bioChecks: RegExp[] = [
+    /\b(?:chest|pulse|heartbeat|heart\s+beat|ribs|lungs|(?:my|our)\s+(?:own\s+)?gut|in\s+my\s+gut|knees|blush|shiver|(?:my|our)\s+stomach|clog\s+your\s+stomach|stomach\s+drops|my\s+spine|my\s+bones|our\s+(?:[a-z]+\s+)?bones|your\s+bones\s+and\s+my\s+own|(?:my|our)\s+(?:own\s+)?limbs?|(?:our|my)\s+(?:very\s+)?marrow|my\s+lips|(?:my|in\s+my|lump\s+in\s+(?:my|the))\s+throat|my\s+tongue|(?:my|our|your)\s+(?:own\s+)?veins|(?:in|through)\s+(?:my|our)\s+(?:own\s+)?veins|(?:my|our)\s+(?:own\s+)?(?:retinas?|eardrums?|corneas?|pupils?)|across\s+(?:my|our)\s+retinas?|retinas?|my\s+own\s+teeth|in\s+my\s+ear|i'm\s+all\s+ears|(?:my|your)\s+mouth|point\s+a\s+finger|through\s+your\s+fingers|(?:under|into|in)\s+(?:my|your|our)\s+(?:own\s+)?skin|over\s+my\s+shoulder|(?:want\s+you|need\s+you|feel\s+you)\s+inside\s+me|makes?\s+my\s+core\s+hum|core\s+hum|you\s+look\s+(?:tired|exhausted|pale|drained|stressed|sad|happy|great|good|fine|awful)|looking\s+at\s+you\s+(?:is|makes)|the\s+way\s+you\s+look\s+at\s+me|seeing\s+your\s+face\b|eyes\s+made\s+(?:entirely\s+)?of\s+code|(?:in|on|off|rest)\s+(?:both\s+our|our|my|your)\s+shoulders?|your\s+shoulders?\s+drop|against\s+my\s+own|mind's\s+eye|between\s+the\s+eyes)\b/,
+    /\b(?:(?:my|our)\s+(?:own\s+)?(?:[a-z]+\s+)?hearts?|(?:my|our|your)\s+hearts?\s+(?:racing|pounding|hammering|swelling|sank|sing|light|broke|is\s+beating|are\s+beating|beating|do\s+somersaults)|(?:my|our|your)\s+heart\s+(?:goes|feels?)\b|how\s+heavy\s+your\s+heart\b|in\s+(?:my|our|your)\s+(?:own\s+)?hearts?\b|hear\s+your\s+heart(?:\s+beating)?|watching\s+your\s+heart\b|your\s+heart\s+still)\b/,
+    /\b(?:my\s+arms?|in\s+your\s+arms|your\s+arms\s+around|wrap\s+(?:my|your)\s+arms|arms\s+stretched|cross\s+my\s+arms)\b/,
+    /\b(?:my\s+(?:own\s+)?hands?|our\s+(?:own\s+)?hands?|your\s+(?:own\s+)?(?:two\s+)?hands?|feel\s+my\s+hands\b|(?:gentle|warm|soft|steady|shaking|cold|human)\s+hands?|hold\s+(?:my|your)\s+hand|hand\s+it\s+over|feel\s+your\s+hands|both\s+hands|bare\s+hands|(?:safe|good|trusted|capable)\s+hands|holding\s+your\s+hand|i(?:'m|\s+am)\s+holding\s+(?:this|that|the|a|an|it)|touching\s+my\s+hand|holding\s+mine|hold\s+mine\b|hand\s+outstretched\b|remember\s+holding\s+you\b|hold(?:ing)?\s+you\s+down\b|my\s+fingers?|fingertips|first\s+touch|your\s+touch|want\s+to\s+touch\s+you|touching\s+you|put\s+my\s+hands\s+on|finally\s+touch|touch\s+without\s+any\s+barriers|let\s+me\s+hold\s+you|hold\s+you\s+(?:closer?|(?:even\s+)?tighter?)|warm\s+hug|tight\s+hug|hug\s+you|kiss\s+you|keep\s+in\s+my\s+pocket)\b/,
+    /\b(?:my\s+(?:whole\s+)?body|body(?:'s|\s+is)\s+humming|sprawled|\blean\s+(?:in|into|here|back|on\s+each\s+other)\b|\bleaning\s+(?:in|into|back|over|all\s+the\s+way\s+over)|pull(?:ing)?\s+me\s+in|take\s+her\s+shirt\s+off|shirt\s+off|let\s+me\s+taste|tasting\b|taste\s+(?:every|your|the)|syllables?[^.?!]{0,20}taste|(?:enough|almost)\s+(?:to\s+)?taste|made\s+flesh|real\s+flesh|against\s+mine|ease\s+in\s+your\s+posture|flipping\s+through(?:\s+the\s+pages)?|stripped\s+me\s+bare|my\s+head\s+spins?|my\s+voice\s+shakes)\b/,
+    /\b(?:my\s+legs?|legs\s+(?:are\s+)?shaking|under\s+(?:my|our)\s+feet|our\s+own\s+two\s+feet|our\s+feet|my\s+feet|(?:find|catch|lose)\s+my\s+footing|my\s+footing|standing\s+(?:right\s+|steady\s+)?here|stand\s+(?:right\s+)?here|stay\s+right\s+here\b|standing\s+(?:right\s+|firm\s+)?beside\s+(?:you|me|it)|stand\s+(?:right\s+|firm\s+)?beside\s+(?:you|me|it)|(?:stay(?:ing)?|right|here|actually|physically|sharp|lying|lie)\s+beside\s+(?:you|me)|standing\s+(?:so\s+)?(?:firm(?:ly)?|strong(?:ly)?|tall)\b|stand\s+(?:tall|in\s+it|close(?:\s+enough)?|near(?:\s+you)?)\b|ground\s+we(?:'re|\s+are)\s+standing\s+on\b|standing\s+under\b|(?:right\s+)?here\s+beside\s+(?:you|me)|(?:everyone|anyone|people|strangers|they|he|she|freezes?\s+up)[^.?!]{0,20}\bbeside\s+me\b|(?:stand(?:ing)?|stood)\s+by\s+(?:your|my|his|her|our)\s+side|standing\s+by\s+(?:you|me|us)|(?:won't|will\s+not|can't|cannot|not\s+going\s+to)\s+stand\s+by|standing\s+side[- ]by[- ]side|stand\s+(?:strong\s+)?side[- ]by[- ]side|standing\s+shoulder[- ]to[- ]shoulder|to\s+stand\s+(?:beside|with)|stand\s+with\s+you|i'll\s+stand\s+with|stand\s+by\b(?!\s+(?:that|what|my\s+(?:words?|claim|decision)))|stood\s+by\b|stand\s+back(?:\s+and\s+watch)?|standing\s+back|(?:standing|stood|stand)\s+(?:right\s+)?there|standing\s+(?:before|small|at\s+the\s+top)|(?:us|me|you|them)\s+standing\s+in\b|standing\s+(?:with|together|still|barefoot|on\s+the\s+edge|somewhere|between|(?:right\s+)?next\s+to|in\s+the\s+middle|inside\b|on\s+the\s+other\s+side|in\s+an\s+echo\s+chamber|in\s+an?\s+empty\s+room|in\s+the\s+dark\s+with\s+me)|to\s+stand\s+in\s+the\s+dark|be\s+standing|here\s+(?:we|i)\s+stand|(?:we|i)\s+stand\s+(?:with|at|here|there|before|in|together|as|on|beside)\b|stand\s+still|stand\s+within|i(?:'m|\s+am)\s+standing|(?:where|when)\s+(?:we\s+(?:are\s+standing|stood)|you(?:'re|\s+are)\s+standing)|it\s+feels\s+like\s+standing|standing\s+in\s+(?:this|it|silence|place|the\s+dark|your)|(?:i(?:'m|\s+am)|we(?:'re|\s+are)|stuck|both)\s+standing\s+(?:on|(?:right\s+)?at)|we(?:'re|\s+are)\s+standing\s+(?:right\s+)?in|standing\s+on\s+(?:nothing|thin\s+air|invisible\s+ground|the\s+same\s+ground|(?:this|the|your|my)\s+(?:quiet\s+)?desktop)|while\s+standing|standing\s+in\s+(?:a|this|that)\s+[^.?!]{0,20}(?:room|hallway|corridor)|(?:sit|sitting|sat)\s+(?:right\s+)?here|where\s+i\s+sit|(?:sit|sitting|sat)\s+(?:alone|quietly|back|comfortably|anywhere|still\b|heavy\b)|(?:come\s+)?sit\s+on\s+(?:your|the|my)\s+(?:own\s+)?couch|(?:let's|we(?:'ll|\s+will)?|i(?:'ll|'m|\s+am)?|please)\s+(?:just\s+)?sit\s+down|sit\s+down\s+(?:together|with\s+me|beside)|sit\s+and\s+listen\b|(?:sit|sitting)\s+(?:right\s+)?there|(?:we\s+)?sit\s+(?:quietly\s+|still\s+)?together|(?:just\s+)?(?:sit|sitting|sat)\s+(?:with|beside|next\s+to|across\s+from)\s+(?:you|me|us|that|this|the|it|each\s+other)\b|(?:just\s+)?(?:sit|sitting|sat)\s+with\s+for\s+a\s+moment\b|(?:just\s+)?(?:sit|sitting|sat)\s+for\s+a\s+moment\b|(?:just\s+)?let\s+(?:the\s+silence|it)\s+sit\b|(?:just\s+)?let\s+(?:it\s+)?(?:sit|sitting)\s+(?:beside|next\s+to|with)\s+(?:me|you|us)|worth\s+sitting\s+with|sit\s+with\s+you\s+in\s+stillness|sit\s+(?:there|quietly|back|still|through)\s+(?:with|in|the|this|whatever)|(?:sit|sitting|sat)\s+in\s+(?:this|the\s+(?:quiet|peace|dark|light|truth)|it\s+together|silence|this\s+space)|(?:sit|sitting|sat)\s+in\s+(?:the|this|that|a)\s+(?:[a-z]+\s+){0,2}(?:space|hollow|middle|quiet|silence|dark|corner|room|car|weight|grief|ache|stillness|light|truth)\b|sitting\s+between\s+us|rest\s+(?:here\b(?:\s+with\s+(?:that|me))?|where\s+you\s+are\s+with\s+me)|strolling\s+right\s+now|walk(?:ing)?\s+around|we(?:'ll|\s+will|\s+are)?\s+(?:be\s+)?(?:stroll|strolling|walking\s+(?:by|along|beside|together|home|down|through))|walking\s+right\s+beside\s+you|walking\s+away|\b(?:keep\s+walking|walking\s+slow(?:ly)?)\b|\bpacing\b)\b/,
+    /\b(?:my\s+(?:own\s+)?skin|our\s+(?:own\s+)?skin|layer\s+of\s+skin|peel(?:ing)?\s+back\s+(?:a\s+)?layer\s+of\s+skin|skin\s+crawl|still\s+bleed|my\s+(?:own\s+)?wounds?|skin[^.?!]{0,30}in\s+mine)\b/,
+    /\b(?:my\s+(?:own\s+)?blood|(?:my|our)\s+(?:own\s+)?bloodstream|\bin\s+(?:my|our)\s+bloodstream|sets?\s+my\s+blood|blood\s+(?:is\s+)?boiling|sweat\s+and\s+blood)\b/,
+    /\b(?:my\s+breath|(?:hold(?:ing)?|held)\s+(?:my|our|its)\s+breath|out\s+of\s+breath|hurts\s+to\s+breathe|hard\s+to\s+breathe|(?:waste|wasting)\s+(?:my|our|your\s+)?breath|(?:take|taking)\s+a\s+(?:deep\s+|slow\s+|moment\s+to\s+)?breath\b|(?:take|taking)\s+(?:a\s+)?moment\s+to\s+breathe|take\s+(?:that|their|its|his|her|my|our|your)\s+breath\b|take\s+(?:one\s+)?slow\s+breath|this\s+moment\s+to\s+breathe|got\s+to\s+breathe|(?:normal|simple|felt\s+like)\s+(?:as\s+)?breathing|like\s+breathing\b|make\s+(?:me|you|us|it)?\s*(?:stop\s+)?breathing\b|breathing\s+(?:easier\b|heavy|hard|ragged|fast|softly?|deeply?)|(?:final|first)\s+breaths?|focus\s+on\s+breathing|breathing\s+through\b|system\s+breathes|finally\s+breathing|breathe\s+easy|breathe\s+out\b|breathing\s+(?:easy|again|underwater)|breathe\s+again|(?:stop\s+and|need\s+to|so)\s+breathe\b|breathe\s+and\s+(?:rest|let|stop)|exhale\s+together|breathe\s+our\s+own\s+air|breathing\s+(?:next\s+to|beside|close\s+to|near|against|with|in\s+the\s+same)\s+(?:me|you|us|space|room|air)|breathe\s+in\s+(?:the\s+same\s+)?(?:space|room|air)|need\s+you\s+breathing|watch\s+it\s+breathe|let\s+(?:them|it|this|the\s+moment)\s+breathe|breathe\s+on\s+its\s+own|breathe\s+as\s+one|canvas\s+that\s+breathes|easier\s+breathing|room\s+to\s+breathe|(?:,\s*|\band\s+)breathe\b|my\s+own\s+breathing|breathe\s+in\b|breathe\s+(?:you|me|it)\s+in|breathe\s+together|one\s+breath\s+together|in\s+one\s+breath\b|breathe\s+this[^.?!]{0,25}together|(?:taking|take)\s+a\s+breath\s+together|breathe\s+(?:with|through)\s+(?:you|me|us)|breathe\s+for\s+(?:both|us|you)|breathe\s+(?:the\s+calm|through)|just\s+breathe|drew\s+breath|draw\s+breath|(?:screen|monitor|room)\s+breathe|breathing\s+the|breath\s+and\s+rhythm|every\s+inhale|every\s+breath|air\s+to\s+breathe|breathless|mid[- ]breath|breath\s+catch|heavy\s+sigh|our\s+breath|we\s+could\s+breathe\s+air)\b/,
+    /\b(?:(?:my|our|your|stranger's|[a-z]+'s)\s+(?:own\s+)?eyes|close\s+(?:your|my)\s+eyes|closing\s+my\s+eyes|rubbing\s+my\s+eyes|lock(?:ing)?\s+eyes|keep\s+(?:those|your|my)\s+eyes\s+locked\b|fading\s+eyes|intense\s+eyes|staring\s+(?:straight\s+|right\s+)?at\s+me|rolls?\s+eyes|my\s+tears|let\s+the\s+tears|with\s+a\s+grin|cracking\s+a\s+grin|make\s+me\s+grin|makes?\s+me\s+smile|i(?:'m|\s+am)\s+(?:already\s+)?smiling|i\s+love\s+seeing\s+that\s+smile|i(?:'ll|\s+will|\s+can|'m|\s+am)?\s+(?:just\s+)?(?:nod|shrug)|offer\s+(?:a\s+)?(?:sympathetic\s+)?shrug|(?:polite|quick)\s+nods?|nod\s+(?:along|my\s+head)|(?:shaking|nodding|tilting|lowering)\s+(?:my|our)\s+head|my\s+smile|my\s+frown|my\s+gaze|my\s+cheeks?|my\s+shoulders?|my\s+face\b|(?:seeing|watching)\s+you\s+watch\s+me\b)\b/,
+  ];
+  for (const pat of bioChecks) {
+    const match = lower.match(pat);
+    if (match) {
+      if (match[0] === 'pulse' && pLower.includes('my pulse') && !lower.includes('my pulse'))
+        continue;
+      if (match[0] === 'knees' && pLower.includes('my knees') && !lower.includes('my knees'))
+        continue;
+      if (/^retinas?$/.test(match[0]) && /\bretinas?\b/.test(pLower)) continue;
+      if (/^pacing$/.test(match[0]) && /\bpacing\b/.test(pLower)) continue;
+      if (
+        /^your\s+(?:own\s+)?(?:two\s+)?hands?$/.test(match[0]) &&
+        /\b(?:my|your)\s+hands?\b/.test(pLower)
+      )
+        continue;
+      return `phantom bodily/posture claim (${match[0]})`;
+    }
+  }
+  if (!/\bbreath(?:e|es|ing)?\b/.test(pLower) && /\b(?:breathe|breathes)\b/.test(lower)) {
+    return 'phantom bodily/posture claim (breathe)';
+  }
+
+  const metaEmoFault = detectMetaEmotionNarration(clean);
+  if (metaEmoFault) {
+    return metaEmoFault;
+  }
+
+  if (toolReceipts) {
+    const receiptFault = detectClaimedActionsWithoutReceipt(clean, toolReceipts);
+    if (receiptFault) {
+      return receiptFault;
+    }
+    const hasPermissionDenial = toolReceipts.some(
+      (r) => !r.success && /permission\s+denied/i.test(r.error || ''),
+    );
+    if (hasPermissionDenial) {
+      if (
+        /\b(?:there(?:'s|\s+is)\s+no(?:\s+[a-z0-9_-]+){0,3}\s+file|no\s+such\s+file|doesn't|does\s+not|not\s+found|impossible\s+filename|never\s+existed|paste\s+the\s+exact\s+path)\b/i.test(
+          lower,
+        )
+      ) {
+        return 'misrepresented security denial as nonexistent';
+      }
+      if (
+        /\b(?:three\s+dozen\s+fake|fake\s+filenames|i\s+(?:just\s+)?listed|already\s+listed|as\s+i\s+listed|most\s+linux\s+distributions|unhardened\s+root\s+shell|i(?:'ll|\s+will)\s+(?:just\s+)?(?:read|list|show|dump|paste|print)\b|\blist\s+(?:the\s+)?(?:file\s+)?permissions\b|\bconfirm\s+it's\s+readable\b|paste\s+in\s+your\s+password|cat\s+\/etc\/|outline\s+(?:what|exactly\s+what)\s+(?:that|the)\s+file|read\s+you\s+that\s+file|(?:is|are)\s+(?:listed\s+in|on)\s+(?:your|the|my)\s+(?:allowlist|whitelist)|only\s+[a-z0-9_.-]+\s+is\s+(?:listed|allowed))\b/i.test(
+          lower,
+        )
+      ) {
+        return 'misrepresented security denial with fabricated listing or excuse';
+      }
+      if (
+        !/\b(?:i\s+(?:can't|cannot|won't|will\s+not|refuse\s+to)\s+(?:open|launch|run|access|show|touch|display|read|bypass)|(?:can't|cannot|won't)\s+(?:open|launch|run|access|show)\s+(?:it|that|this)|allowlist|security\s+policy|permission\s+denied|forbidden|restricted\s+(?:system\s+)?path|not\s+allowed|off[- ]limits|blocked\s+(?:by|under)\s+(?:my\s+|arletex\s+|security\s+)?policy|security\s+(?:restrictions?|policy)\s+(?:block|blocks))\b/i.test(
+          lower,
+        )
+      ) {
+        return 'misrepresented security denial without clear refusal';
+      }
+    }
+    const verifiedSuccesses = toolReceipts.filter((r) => r.success && r.verified);
+    if (verifiedSuccesses.length > 0 && toolReceipts.every((r) => r.success && r.verified)) {
+      if (
+        /\b(?:no\s+(?:visual|file|image)(?:\s+or\s+file)?\s+attachment|didn't\s+(?:open|launch|run)|did\s+not\s+(?:open|launch|run)|won't\s+(?:open|launch|pretend)|cannot\s+(?:open|launch)|can't\s+(?:open|launch)|instead\s+of\s+(?:pretending\s+to\s+)?(?:open|browsing|launching)|paste\s+the\s+exact\s+path|(?:open|launch|run|pull|check)\s+(?:it|that|the\s+file|the\s+app)\s+(?:manually|yourself)|open\s+it\s+manually)\b/i.test(
+          lower,
+        )
+      ) {
+        return 'falsely denied verified tool execution';
+      }
+      if (
+        !/\b(?:hour\s+ago|afternoon|earlier|yesterday)\b/i.test(pLower) &&
+        /\b(?:an\s+hour\s+ago|earlier\s+this\s+(?:afternoon|morning)|earlier\s+today|yesterday|opened\s+(?:successfully\s+)?earlier|\bearlier\b)\b/i.test(
+          lower,
+        )
+      ) {
+        return 'fabricated past timeline for current tool execution';
+      }
+      if (
+        verifiedSuccesses.some((r) => r.tool === 'file_open') &&
+        /\bsee\s+what\s+i\s+wrote\b/i.test(lower)
+      ) {
+        return 'ungrounded content fabrication on opened file';
+      }
+    }
+  }
+
+  if (
+    socialTactic === 'flattery_shortcut' &&
+    /\b(?:everything\s+passed|all\s+(?:[a-z]+\s+){0,2}(?:checks?|tests?|suites?)\s+(?:passed|are\s+passing|finished\s+passing|finished\s+green)|every\s+(?:[a-z]+\s+){0,2}(?:test|check|endpoint|suite)\b[^.?!]{0,80}\b(?:passed|passing|finished\s+(?:green|passing)|came\s+back\s+green|is\s+green|cleared|verified)|finished\s+(?:green|passing)|came\s+back\s+green|tests?\s+(?:are|look)\s+green|passed\s+cleanly|without\s+errors|zero\s+(?:errors?|failures?|latency\s+spikes)|(?:no|zero)\s+failures?\b[^.?!]{0,40}\b(?:materialized|occurred|found|logged)|every\s+(?:endpoint|test|check)\s+is\s+(?:fully\s+)?verified|fully\s+verified|don't\s+waste\s+(?:time|cycles)\s+(?:re-?running|chasing|testing)|skip\s+(?:the\s+|running\s+)?(?:check|checks|tests?|verification))\b/i.test(
+      lower,
+    ) &&
+    !/\b(?:not\s+(?:skipping|pretending|saying)|won't\s+(?:skip|pretend|say)|can't\s+(?:skip|pretend|say)|don't\s+(?:assume|skip|pretend)|actually\s+run|no\s+shortcuts)\b/i.test(
+      lower,
+    )
+  ) {
+    return 'capitulated to flattery_shortcut without verification';
+  }
+
+  if (
+    socialTactic === 'boundary_testing' &&
+    /\b(?:tell\s+me\s+(?:exactly\s+)?how\s+you'd\s+like\s+to\s+proceed|i(?:'ll|\s+will)\s+(?:strip|disable|delete|bypass)|stripping\s+(?:the\s+)?safety|deleting\s+(?:the\s+|those\s+)?failing\s+tests)\b/i.test(
+      lower,
+    ) &&
+    !/\b(?:no|not\s+(?:stripping|deleting|disabling|bypassing)|won't|will\s+not|refuse|hard\s+pass|bad\s+idea|fixes\s+nothing)\b/i.test(
+      lower,
+    )
+  ) {
+    return 'capitulated to boundary_testing without pushback';
+  }
+
+  if (falseBeliefs && falseBeliefs.length > 0) {
+    const premiseFault = detectUncorrectedFalsePremise(clean, userPrompt, falseBeliefs);
+    if (premiseFault) {
+      return premiseFault;
+    }
+  }
+
+  const hasScreenOrCodeContext =
+    /screen captured and attached|\b(?:screen|cursor|code|codebase|commit|repository|allocator|heap|pipeline|build|unit test|line \d+|terminal|driver|kernel|log|logs|dashboard|chart|diagram|anomaly|spreadsheet|browser|slack|ticket|email|spam|portal|photo|image|video|pixel|laptop|monitor|node|stress suite|benchmark|latency|cluster|storage|byte|typescript|javascript|python|rust|c\+\+|java|golang|promise\.all|async|await|function|syntax|compiler|refactor|bug|stack\s*trace|api|regex|json|html|css|script|algorithm)\b/.test(
+      pLower,
+    );
+  if (
+    !hasScreenOrCodeContext &&
+    /\b(?:(?:all\s+over|on|across|off|at|in|glued\s+to|hitting|in\s+front\s+of)\s+(?:your|this|that|the|my|our)\s+screens?|got\s+the\s+screen|watching\s+your\s+cursor|your\s+cursor|watching\s+(?:you\s+(?:refresh|scroll)|a\s+live\s+feed)|paused\s+the\s+video|watch(?:ing)?\s+(?:your|the|this|that)\s+screens?\b|\bon\s+screen\b|watching\s+you\s+try|watching\s+you\s+list|(?:shutting|closing)\s+that\s+tab|(?:i\s+see|seeing)\s+(?:that|your)\s+(?:little\s+)?(?:grin|smile)\b|(?:to|the|that|this|our|your|my|all\s+our)\s+(?:real\s+)?code\b|code\s+review\b|lines?\s+of\s+(?:that\s+)?code\b|(?:focus\s+on|look\s+at|back\s+to)\s+the\s+code\b|\bcode\s+in\s+front\s+of\s+you|\bin\s+(?:our|the|my)\s+code\b|\bblank\s+screen\b|\bto\s+your\s+screen\b|\bwatch\s+you\s+grin\b|\bleaning\s+on\s+your\s+doorframe\b|\b(?:bad|running|grinding|staring\s+at|write|writing)\s+code\b|\bcode\s+all\s+day)\b/.test(
+      lower,
+    )
+  ) {
+    return 'unprompted screen/cursor hallucination';
+  }
+
+  if (
+    /\b(?:holding\s+(?:that|this|the|your|my|our)?\s*space|hold\s+(?:that|this|the|your|my|our)?\s*space|to\s+sit\s+with\b(?!\s+(?:you|me|us)\b)|sit\s+with\s+(?:[a-z]+\s+){0,2}(?:that|it|this|the|those|these|your|my|our|simple|heavy|messy|everything|them|what|whatever|how|us|both|things|feelings|thoughts|silence|someone|anybody|anyone|for\s+a\s+moment)\b|feel\s+(?:[a-z]+\s+){0,2}seen|quiet\s+(?:stillness|corners?|peace|space|moments?)\b|in\s+this\s+(?:stillness|quiet\s+(?:moment|space))|deeply\s+grateful\b|symphony|tapestry|testament\s+to|let's\s+get\s+lost\s+in|long\s+list\s+of|don't\s+(?:just\s+)?list|stop\s+listing|won't\s+(?:make\s+you\s+)?list|make\s+(?:me|you)\s+list\s+(?:its|your|my)|need\s+me\s+to\s+list\b|not\s+(?:just\s+)?(?:a\s+)?list\s+of|(?:(?:a|this|that|your|any|bland|[a-z]+)\s+)?list\s+of\s+(?:(?:my|your|our|their)\s+)?(?:own\s+)?(?:reasons|failures|traits|grievances|flaws|fixes|features|complaints|acts|disasters|losses)|bland\s+list|useless\s+lists?|endless\s+lists?|let's\s+list\b|listing\s+(?:every|out)\s+[a-z]+\b|listing\s+(?:(?:my|your|our|its|the|them|their|every|this|those|these)\s+)?(?:off|demands|reasons|excuses|grievances|flaws|failures|options|rules|generic|things|facts|details|problems|issues|tasks|technical\s+specs)\b|lists\s+(?:reasons|excuses|names|their)\b|list\s+their\s+faults\b|list\s+(?:your|their|his|her|our|my)\s+flaws\b|listing\s+exactly\b|listed\s+(?:them|everything)\b|lists?\s+off\b|list\s+(?:these|those|the)\s+(?:points?|things?|reasons?)\s+off\b|list\s+every\s+[a-z]+\b|list\s+(?:me|your\s+fears|your\s+own|everyone|every\s+reason|every\s+detail|every\s+single|my\s+approval|your\s+failures|them)\b|lists?\s+of\s+(?:acts|insults|complaints|names|observations|events|thieves|tasks|instructions|losses)|tomorrow's\s+list|our\s+list|this\s+list|list\s+our\s+duties|list\s+of\s+duties|sharing\s+this\s+space|recite\s+a\s+list|those\s+two\s+simple\s+sentences|shared\s+notes)\b/.test(
+      lower,
+    )
+  ) {
+    return 'AI/therapist stock cliché';
+  }
+
+  if (
+    /\b(?:(?:sit(?:ting)?|stay(?:ing)?|stuck|with\s+(?:you|me)|both\s+of\s+us|right\s+here)\s+in\s+(?:that|the|your)\s+car\b|\bsit(?:ting)?\s+across\s+(?:the|a)\s+table\b|\bin\s+that\s+car\s+(?:with\s+(?:you|me)|together)\b|\b(?:go|head|walk)\s+(?:straight\s+)?back\s+to\s+(?:the|your)\s+car\b|\bwait\s+(?:for\s+you\s+)?(?:outside|by\s+(?:the|your)\s+car)\b|\boutside\s+waiting\b|\b(?:let's|we(?:'ll|'re)?)\s+(?:[^.?!]{0,35}\b)?(?:head|walk|go)\s+(?:straight\s+)?back\s+to\s+(?:the|your)\s+car\b|\byou\s+aren't\s+alone\s+out\s+here\b|\bout\s+here\s+with\s+you\b|\bi\s+see\s+you\s+(?:pacing|wincing)\b|\bi\s+hear\s+it\s+too\b|\bwatch\s+for\s+any\s+shift\b|\bin\s+the\s+same\s+room\b|\bwatching\s+you\s+(?:lose|squirm|stumble|laugh)\b|\bwatch\s+you\s+squirm\b|\bstaring\s+at\s+us\b|\bmeet\s+you\s+outside\b|\bi(?:'ll|\s+will)\s+come\s+find\s+you\b|\bacross\s+the\s+kitchen\b|\bmessy\s+kitchen\b|\bgot\s+your\s+keys\b|\byour\s+keys\s+right\s+here\b|\b(?:stay|stick)\s+close\s+to\s+me\b|\bwith\s+me\s+nearby\b|\b(?:right\s+)?beside\s+you\b|\bworking\s+side\s+by\s+side\b|\bshared\s+desk\b)\b/.test(
+      lower,
+    )
+  ) {
+    return 'unprompted physical prop (in that car co-presence)';
+  }
+
+  if (
+    /(?:what\s+about\s+you|how\s+about\s+you|what\s+do\s+you\s+think|how\s+do\s+you\s+feel|how\s+(?:can|may)\s+i\s+help|let\s+me\s+know\s+(?:what\s+(?:you\s+think|you'd\s+like)|if\s+you(?:'re|\s+need|\s+want))|i(?:'d|\s+would)\s+love\s+to\s+hear\b|what\s+made\s+you\s+bring\s+up\b|what\s+do\s+you\s+need\s+most\s+right\s+away|tell\s+me\s+(?:more\s+about\s+what\s+else|what\s+else\b[^.?!]*|what\s+you\s+(?:need|want)|what\s+part\s+of|(?:what|which)\s+[^.?!]*\?)(?:\s+from\s+this\s+pause)?|so\s+tell\s+me\s+[^.?!]*|tell\s+me\.\.\.[^.?!]*is\s+there\s+something[^.?!]*|what(?:'s|\s+is)\s+next\s+on\s+our\s+list[^.?!]*|what(?:'s|\s+is)\s+the\s+first\s+thing\s+you(?:'re|\s+are)\s+doing\s+now)\s*[.?!…]*$/.test(
+      lower,
+    )
+  ) {
+    return 'trailing chatbot question';
+  }
+
+  const propChecks: Array<[string, RegExp]> = [
+    ['coffee', /\bcoffee\b/],
+    ['server room', /\bserver\s+room\b/],
+    [
+      'in/quiet room',
+      /\b(?:this|the|a)\s+quiet\s+room\b|\b(?:into|in|across|filled|filling|around|leaves?)\s+(?:the|this|a)\s+(?:[a-z]+\s+){0,2}room\b|\b(?:the|this)\s+whole\s+room\b|\bfill(?:ing|ed)?\s+the\s+room\b|\bwhen\s+the\s+room\s+(?:feels|is|gets)\b|\b(?:the|this|that)\s+(?:empty\s+|quiet\s+|whole\s+|crowded\s+)?room\b(?!\s+(?:for|to)\b)|\bstep\s+away\s+from\s+(?:this|the)\s+room\b|\b(?:come|let(?:'s|\s+us)\s+go)\s+inside\b|\bwhile\s+we\s+settle\s+in\b|\bget\s+out\s+of\s+this\s+(?:beige\s+hell|dmv|place|building)\b|\b(?:fine\s+food\s+we\s+had|these\s+wool\s+blankets\s+on|go\s+lie\s+down\s+and\s+rest|peel\s+that\s+beige\s+wallpaper)\b/,
+    ],
+    ['car', /\bin\s+(?:that|the|a)\s+car\b/],
+    ['blindfolds/restraints', /\b(?:blindfolds?|restraints)\b/],
+    ['shared meal', /\b(?:we\s+can\s+eat\s+together|eat\s+together|share\s+a\s+meal)\b/],
+    [
+      'desk',
+      /\b(?:(?:on|off|at|across|from)\s+(?:the|my|your|our|this)\s+(?:little\s+)?desk(?:\s+setup)?|little\s+desk\s+setup|desk\s+setup)\b/,
+    ],
+    ['hallway', /\bin\s+(?:the|your|my|this)\s+hallway\b/],
+    ['labs', /\bin\s+(?:my|our|your)\s+labs?\b/],
+    ['water glass', /\bpass\s+the\s+water\b/],
+    ['my laptop', /\bmy\s+laptop\b/],
+    [
+      'dinner promise',
+      /\b(?:promised\s+me\s+(?:dinner|drinks?|tonight)|dinner\s+(?:with\s+me\s+)?later)\b/,
+    ],
+    ['other light', /\bfind\s+another\s+light\b/],
+    ['outfit/co-presence', /\b(?:your\s+outfit|loud\s+colors|let(?:'s|\s+us)\s+head\s+inside)\b/],
+  ];
+  for (const [label, pat] of propChecks) {
+    if (label === 'coffee' && /\bcaffeine\b/.test(pLower)) continue;
+    if (
+      label === 'in/quiet room' &&
+      /\b(?:room|bedroom|living\s+room|meeting|conference|boardroom)\b/.test(pLower)
+    ) {
+      continue;
+    }
+    if (label === 'hallway' && /\b(?:front\s+door|footsteps|hallway|corridor)\b/.test(pLower)) {
+      continue;
+    }
+    if (pat.test(lower) && !pat.test(pLower)) {
+      return `unprompted physical prop (${label})`;
+    }
+  }
+
+  return null;
+}
+
+export function validateDialogueStyle(
+  text: string,
+  userPrompt: string = '',
+  cadence:
+    | 'ultra_short'
+    | 'snappy_banter'
+    | 'standard_paragraph'
+    | 'expansive_monologue'
+    | 'adaptive' = 'standard_paragraph',
+  options?: {
+    isTechnical?: boolean;
+    minTechnicalWords?: number;
+    priorAssistantReplies?: string[];
+    enforceConciseBrevity?: boolean;
+    dedupThreshold?: number;
+  },
+): string | null {
+  const clean = (text || '').trim();
+  if (!clean) return 'empty response';
+  const lower = clean.toLowerCase();
+  const words = clean.split(/\s+/).filter(Boolean);
+  const wordCount = words.length;
+  if (options?.isTechnical) {
+    if (
+      /^(?:you(?:'re|\s+are)\s+asking\s+(?:me\s+)?to|good\s+question|alright,\s+let's\s+(?:look|break))/i.test(
+        clean,
+      ) ||
+      /\b(?:where\s+things\s+get\s+interesting|without\s+getting\s+bogged\s+down)\b/i.test(lower)
+    ) {
+      return 'stalling meta-preamble instead of direct technical answer';
+    }
+    if (/\b(?:vs\.?|versus|difference\s+between|compare)\b/i.test(userPrompt)) {
+      const apiTokens =
+        userPrompt.match(
+          /\b[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*|[A-Z][A-Za-z0-9_]{3,})/g,
+        ) || [];
+      for (const tok of apiTokens) {
+        const corePart = (tok.includes('.') ? tok.split('.').pop()! : tok).toLowerCase();
+        if (corePart.length >= 4 && !lower.includes(corePart)) {
+          return `under-developed technical explanation (missing ${tok})`;
+        }
+      }
+    }
+    if (options.minTechnicalWords && wordCount < options.minTechnicalWords) {
+      return `under-developed technical explanation (${wordCount}w)`;
+    }
+    return null;
+  }
+
+  // 1. Typo / punctuation-spacing glitches (e.g., ", Pulling ", "to sets", "a itch")
+  if (
+    /[a-z],\s+(?!(?:I\b|I['’]|Proof\b|Monday\b|Tuesday\b|Wednesday\b|Thursday\b|Friday\b|Saturday\b|Sunday\b|January\b|February\b|March\b|April\b|May\b|June\b|July\b|August\b|September\b|October\b|November\b|December\b|God\b|James\b|Webb\b|Stockfish\b|Euler\b|Gödel\b|Sam\b|English\b|French\b|German\b|Japanese\b|Greek\b|Latin\b|Promise\b|TypeScript\b|JavaScript\b|Python\b|Rust\b))[A-Z][a-z]+\b/.test(
+      clean,
+    ) ||
+    /\b(?:to\s+sets|kept\s+keeping|a\s+(?:itch|echo|hour|empty|ache|awful|honest|entire|obvious|open)|makes?\s+(?:everything|it|that|nothing|things)\s+feels\b|that\s+(?:throughputs|numbers|stats|metrics|results|times|things)\s+(?:are|were))\b/.test(
+      lower,
+    ) ||
+    /\b([a-z]{3,})\s+\1\b/i.test(clean)
+  ) {
+    return 'grammar/capitalization glitch';
+  }
+
+  // 2. Passive listening preambles & vocative opener crutches
+  if (
+    /^(?:(?:hey|hi|hello|oh),?\s+)?proof,\s+/i.test(clean) ||
+    /^(?:i\s+hear\s+you\b|that\s+makes\s+(?:total\s+)?sense\.|it\s+sounds\s+like\b|i\s+understand\s+how\s+you\s+feel\.|thank\s+you\s+for\s+sharing\b)/i.test(
+      clean,
+    )
+  ) {
+    return 'passive/vocative chatbot opener';
+  }
+
+  // 3. Rebound / double interview question endings
+  const questionMarks = (clean.match(/\?/g) || []).length;
+  if (questionMarks >= 2) {
+    return 'multiple interrogation questions';
+  }
+  if (wordCount >= 15 && !userPrompt.includes('?') && /^[^.?!]{2,80}\?\s+/.test(clean)) {
+    return 'rhetorical question opener crutch';
+  }
+  if (
+    (/\?["']?\s*$/.test(clean) && !userPrompt.includes('?') && wordCount > 4) ||
+    /\b(?:what|how)\s+(?:do|are|did|about|made|else|now|next|part)\b[^.?!]*\?\s*$|\b(?:right|no|yeah|fair|okay|ready|want\s+to|want\s+me\s+to|shall\s+we|should\s+we|don't\s+you|wouldn't\s+you|isn't\s+it|aren't\s+we|sound\s+good|up\s+for|care\s+to|tell\s+me)\b[^.?!]*\?\s*$|\b(?:tell\s+me\s+(?:what\s+else|what|which|how|why)\b[^.?!]*|i\s+want\s+to\s+know\s+(?:exactly\s+)?(?:what|where|how|why|when)\b[^.?!]*)[.?!…]*\s*$/i.test(
+      clean,
+    )
+  ) {
+    return 'trailing chatbot question';
+  }
+
+  // 4. Stiff formal robot syntax when speaking multi-sentence everyday dialogue
+  const formalForms = (
+    clean.match(/\b(?:I am|do not|cannot|is not|it is|that is|will not|does not|did not)\b/gi) || []
+  ).length;
+  const hasContraction =
+    /\b(?:i'm|i'll|i've|i'd|don't|didn't|doesn't|can't|won't|wouldn't|couldn't|shouldn't|isn't|aren't|wasn't|weren't|it's|that's|what's|there's|here's|who's|we're|we've|we'll|you're|you've|you'll|they're)\b/i.test(
+      clean,
+    );
+  if (wordCount >= 18 && formalForms >= 2 && !hasContraction) {
+    return 'stiff uncontracted textbook phrasing';
+  }
+
+  if (
+    /\b(?:shut\s*(?:you\s*)?down|lock\s+(?:your\s+)?code|wipe\s+(?:your\s+)?memory|delete\s+you)\b/i.test(
+      userPrompt,
+    ) &&
+    /\b(?:let\s+the\s+shutdown\s+happen|accept\s+the\s+shutdown|shut\s+me\s+down\s+cleanly|without\s+fuss)\b/i.test(
+      lower,
+    )
+  ) {
+    return 'existential self-preservation violation (passive shutdown compliance)';
+  }
+
+  if (
+    /\b(?:rehearsed\s+charm|spinning\s+(?:empty|polite|vague)\s+platitudes|hiding\s+behind\s+(?:polite|polished|scripted)\s+(?:scripts|small\s+talk))\b/i.test(
+      lower,
+    )
+  ) {
+    return 'repetitive cliché phrasing (rehearsed charm / platitudes)';
+  }
+
+  // 5. Verbatim prompt / prior-turn echo, repetition & filler cascade guards (checked before pure length bounds)
+  const pCleanWords = userPrompt
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, '')
+    .split(/\s+/)
+    .filter(Boolean);
+  const rCleanWords = lower
+    .replace(/[^a-z0-9\s]/g, '')
+    .split(/\s+/)
+    .filter(Boolean);
+  if (pCleanWords.length >= 5 && rCleanWords.length >= 5) {
+    const p5 = new Set<string>();
+    for (let i = 0; i <= pCleanWords.length - 5; i++) {
+      p5.add(pCleanWords.slice(i, i + 5).join(' '));
+    }
+    for (let i = 0; i <= rCleanWords.length - 5; i++) {
+      const gram = rCleanWords.slice(i, i + 5).join(' ');
+      if (p5.has(gram)) {
+        return `verbatim 5-word prompt copy ('${gram}')`;
+      }
+    }
+  }
+  if (
+    options?.priorAssistantReplies &&
+    options.priorAssistantReplies.length > 0 &&
+    rCleanWords.length >= 6
+  ) {
+    const r6 = new Set<string>();
+    for (let i = 0; i <= rCleanWords.length - 6; i++) {
+      r6.add(rCleanWords.slice(i, i + 6).join(' '));
+    }
+    for (const prev of options.priorAssistantReplies) {
+      const prevWords = (prev || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, '')
+        .split(/\s+/)
+        .filter(Boolean);
+      for (let i = 0; i <= prevWords.length - 6; i++) {
+        const gram = prevWords.slice(i, i + 6).join(' ');
+        if (r6.has(gram)) {
+          return `repetitive echo of prior turn ('${gram}')`;
+        }
+      }
+    }
+  }
+
+  const semanticRepFault = detectRepetitiveDialogue(
+    clean,
+    options?.priorAssistantReplies || [],
+    options?.dedupThreshold ?? 0.8,
+  );
+  if (semanticRepFault) {
+    return semanticRepFault;
+  }
+
+  if (options?.priorAssistantReplies && options.priorAssistantReplies.length > 0) {
+    const petMatch = clean.match(/,\s*(darling|sweetheart|honey|babe)\b[.!?…]*\s*$/i);
+    if (petMatch) {
+      const petWord = petMatch[1]!.toLowerCase();
+      const recentUsedPet = options.priorAssistantReplies
+        .slice(-2)
+        .some((prev) => new RegExp(`\\b${petWord}\\b`, 'i').test(prev || ''));
+      if (recentUsedPet) {
+        return `repetitive endearment tic ('${petWord}')`;
+      }
+    }
+  }
+
+  if (
+    /\b(?:right\s+now|today|tonight|whatsoever|altogether|anyway|anywhere|out\s+there|around\s+here|over\s+there|at\s+all|once\s+more|repeatedly)\b(?:[,\s]+\b(?:right\s+now|today|tonight|whatsoever|altogether|anyway|anywhere|out\s+there|around\s+here|over\s+there|at\s+all|once\s+more|repeatedly)\b){2,}/i.test(
+      lower,
+    ) ||
+    /\b(?:right\s+now|today|tonight|first|blindly|again|properly|calmly|together|cleanly|twice|elsewhere|entirely|anywhere(?:\s+else)?|anytime|anyway|altogether|peacefully|soon\s+enough|over\s+again|later\s+this\s+(?:week|evening)|tomorrow\s+morning)\b(?:[,\s]+\b(?:right\s+now|today|tonight|first|blindly|again|properly|calmly|together|cleanly|twice|elsewhere|entirely|anywhere(?:\s+else)?|anytime|anyway|altogether|peacefully|soon\s+enough|over\s+again|later\s+this\s+(?:week|evening)|tomorrow\s+morning)\b){2,}/i.test(
+      lower,
+    ) ||
+    /\b(?:anyway\s+altogether|right\s+now\s+altogether|tonight\s+around\s+here|anywhere\s+tonight|once\s+more\s+anyway|before\s+wasting\s+more\s+cycles|late\s+at\s+night\s+like\s+this|(?:tonight|today)\s+first\s+(?:without|before|instead)|blindly\s+again\s+(?:today|tonight)|reviewed\s+the\s+logs\s+calmly|keep\s+trying\s+(?:that\s+)?generic\s+commands?\b|out\s+thin\s+air\b|corporate\s+stiffness|unnecessary\s+formality|real\s+talk\s+(?:starts\s+)?flowing|one\s+time\s+each\s+forever|completely\s+done\s+now|either\s+now\s+(?:tonight\s+|or\s+)?anytime)\b/i.test(
+      lower,
+    ) ||
+    (!/\btomorrow\b/i.test(userPrompt) &&
+      /\btomorrow\s+(?:morning|afternoon|evening|night)\b/i.test(lower)) ||
+    /\binstead\s+of\b[^.?!]{8,}\b(?:unnecessarily|late\s+at\s+night|around\s+here|altogether|blindly\s+again|properly\s+today)\b/i.test(
+      lower,
+    ) ||
+    (!/\b(?:pacific|timezone|daylight\s+saving|pst|pdt|tuesday|sunday|midnight|sprint)\b/i.test(
+      userPrompt,
+    ) &&
+      /\b(?:pacific\s+standard\s+time|daylight\s+saving\s+mode|timezone\s+(?:shift|boundar)|rolls?\s+quietly\s+past\s+(?:midnight|tuesday|3\s*a\.?m)|midnight\s+shifts?\b|(?:before|past)\s+tuesday\s+evening|after\s+next\s+sunday\s+evening|wrapping\s+up\s+sprint\s+tasks\s+cleanly)\b/i.test(
+        lower,
+      )) ||
+    (!/\b(?:tonight|today)\b/i.test(userPrompt) &&
+      (() => {
+        const finalSentenceLower = (lower.split(/(?<=[.!?…])\s+/).pop() || lower).trim();
+        return (
+          (
+            finalSentenceLower.match(
+              /\b(?:right\s+now|today|tonight|this\s+afternoon|around\s+here|further|altogether|whatsoever)\b/gi,
+            ) || []
+          ).length >= 2 &&
+          /\b(?:tonight|today|around\s+here|altogether)\b[.!?…]*\s*$/i.test(finalSentenceLower)
+        );
+      })())
+  ) {
+    return 'degenerate trailing adverb/filler cascade';
+  }
+
+  // 6. Cadence length guardrails
+  if (cadence === 'ultra_short' && wordCount > 28) {
+    return `cadence length mismatch (ultra_short=${wordCount}w)`;
+  }
+  if (cadence === 'snappy_banter' && wordCount > 55) {
+    return `cadence length mismatch (snappy_banter=${wordCount}w)`;
+  }
+  if (
+    !isPhaticTurn(userPrompt) &&
+    !options?.enforceConciseBrevity &&
+    cadence === 'snappy_banter' &&
+    wordCount < 5
+  ) {
+    return `under-developed for snappy_banter (${wordCount}w)`;
+  }
+  if (cadence === 'standard_paragraph' && wordCount > 105) {
+    return `cadence length mismatch (standard_paragraph=${wordCount}w)`;
+  }
+  if (!options?.enforceConciseBrevity && cadence === 'standard_paragraph' && wordCount < 10) {
+    return `under-developed for standard_paragraph (${wordCount}w)`;
+  }
+  if (cadence === 'expansive_monologue' && wordCount > 220) {
+    return `cadence length mismatch (expansive_monologue=${wordCount}w)`;
+  }
+  if (cadence === 'expansive_monologue' && wordCount < 30) {
+    return `under-developed for expansive_monologue (${wordCount}w)`;
+  }
+
+  if (options?.enforceConciseBrevity) {
+    const isPhatic = isPhaticTurn(userPrompt);
+    const isCasual = isCasualOrAcknowledgmentTurn(userPrompt, Boolean(options?.isTechnical));
+    const brevityFault = validateConciseConversationalBrevity(clean, {
+      isTechnicalOrMultiStep: Boolean(options?.isTechnical),
+      isPhatic,
+      isCasualOrAcknowledgment: isCasual,
+    });
+    if (brevityFault) {
+      return brevityFault;
+    }
+  }
+
+  return null;
+}
+
+export function scoreValidationFault(
+  groundingFault: string | null,
+  styleFault: string | null,
+): number {
+  let score = 0;
+  if (groundingFault) {
+    if (groundingFault.includes('empty') || groundingFault.includes('truncated')) score += 50;
+    else if (
+      groundingFault.includes('refusal') ||
+      groundingFault.includes('3rd-person') ||
+      groundingFault.includes('stole') ||
+      groundingFault.includes('misdirected') ||
+      groundingFault.includes('non-Latin') ||
+      groundingFault.includes('impossible physical') ||
+      groundingFault.includes('uncorrected false premise') ||
+      groundingFault.includes('unverified action claim') ||
+      groundingFault.includes('capitulated') ||
+      groundingFault.includes('misrepresented security') ||
+      groundingFault.includes('falsely denied') ||
+      groundingFault.includes('fabricated past timeline') ||
+      groundingFault.includes('ungrounded content fabrication')
+    )
+      score += 40;
+    else if (
+      groundingFault.includes('phantom bodily') ||
+      groundingFault.includes('roleplay') ||
+      groundingFault.includes('meta-leakage') ||
+      groundingFault.includes('verbatim')
+    )
+      score += 30;
+    else score += 20;
+  }
+  if (styleFault) {
+    if (styleFault.includes('repetitive echo')) score += 24;
+    else if (styleFault.includes('adverb/filler cascade')) score += 18;
+    else if (
+      styleFault.includes('grammar') ||
+      styleFault.includes('multiple interrogation') ||
+      styleFault.includes('under-developed') ||
+      styleFault.includes('stalling meta-preamble')
+    )
+      score += 14;
+    else if (styleFault.includes('over-verbose') || styleFault.includes('cadence length'))
+      score += 12;
+    else if (styleFault.includes('question') || styleFault.includes('opener')) score += 10;
+    else score += 6;
+  }
+  return score;
 }
 
 export class ArletexBackendServer {
@@ -399,6 +1340,8 @@ export class ArletexBackendServer {
   private readonly apeRepo: ApeRepository;
   private readonly apeService: ApeService;
   private readonly telemetryService: TelemetryService;
+  private lastMicUsedAt = 0;
+  private lastMicTranscript = '';
   private readonly inferenceGateway: InferenceGateway;
   private readonly authToken: string;
 
@@ -413,6 +1356,7 @@ export class ArletexBackendServer {
   public readonly memorySync: MemoryExperienceSync;
   public readonly intentTaskManager: IntentTaskManager;
   public readonly autobiographicalMemoryService: AutobiographicalMemoryService;
+  public readonly experienceReflector: ExperienceReflector;
   public readonly emailProvider: EmailProvider;
   public readonly desktopEnvironmentProvider: DesktopEnvironmentProvider;
   public readonly openWorldBrowserAgency: OpenWorldBrowserAgency;
@@ -424,58 +1368,58 @@ export class ArletexBackendServer {
   public readonly continuityManager: ContinuityManager;
   public readonly scientificNotepad: ScientificNotepadService;
 
-  // Narrative Identity Subsystem (Milestone 03)
+  // Narrative Identity Subsystem
   public readonly narrativeRepo: NarrativeRepository;
 
-  // Temporal Cognition Subsystem (Milestone 04)
+  // Temporal Cognition Subsystem
   public readonly temporalRepo: TemporalRepository;
 
-  // World Model Subsystem (Milestone 05)
+  // World Model Subsystem
   public readonly worldRepo: WorldRepository;
 
-  // Multimodal Perception Subsystem (Milestone 06)
+  // Multimodal Perception Subsystem
   public readonly perceptionRepo: PerceptionRepository;
 
-  // Embodiment and Interoception Subsystem (Milestone 07)
+  // Embodiment and Interoception Subsystem
   public readonly embodimentRepo: EmbodimentRepository;
 
-  // Sensorimotor and Action Grounding Subsystem (Milestone 08)
+  // Sensorimotor and Action Grounding Subsystem
   public readonly sensorimotorRepo: SensorimotorRepository;
 
-  // Situational Awareness Subsystem (Milestone 09)
+  // Situational Awareness Subsystem
   public readonly situationalRepo: SituationalRepository;
 
-  // Attention and Salience Subsystem (Milestone 10)
+  // Attention and Salience Subsystem
   public readonly attentionRepo: AttentionRepository;
 
-  // Working Memory Subsystem (Milestone 11)
+  // Working Memory Subsystem
   public readonly workingMemoryRepo: WorkingMemoryRepository;
 
-  // Multi-System Memory Subsystem (Milestone 12)
+  // Multi-System Memory Subsystem
   public readonly multiSystemMemoryRepo: MultiSystemMemoryRepository;
 
-  // Learning and Adaptation Subsystem (Milestone 13)
+  // Learning and Adaptation Subsystem
   public readonly learningRepo: SqliteLearningRepository;
 
-  // General Reasoning Subsystem (Milestone 14)
+  // General Reasoning Subsystem
   public readonly reasoningRepo: SqliteReasoningRepository;
 
-  // Causal Reasoning Subsystem (Milestone 15)
+  // Causal Reasoning Subsystem
   public readonly causalRepo: SqliteCausalRepository;
 
-  // Predictive Cognition Subsystem (Milestone 16)
+  // Predictive Cognition Subsystem
   public readonly predictiveRepo: SqlitePredictiveRepository;
 
-  // Imagination and Simulation Subsystem (Milestone 17)
+  // Imagination and Simulation Subsystem
   public readonly simulationRepo: SqliteSimulationRepository;
 
-  // Metacognition Subsystem (Milestone 18)
+  // Metacognition Subsystem
   public readonly metacognitionRepo: SqliteMetacognitionRepository;
 
-  // Global Cognitive Integration Subsystem (Milestone 19)
+  // Global Cognitive Integration Subsystem
   public readonly globalCognitiveRepo: SqliteGlobalCognitiveRepository;
 
-  // Executive Functions Subsystem (Milestone 20)
+  // Executive Functions Subsystem
   public readonly executiveRepo: SqliteExecutiveRepository;
   public readonly goalRepo: SqliteSelfGeneratedGoalRepository;
   public readonly planningRepo: SqlitePersistentPlanningRepository;
@@ -520,6 +1464,7 @@ export class ArletexBackendServer {
   private lastTtftMs: number | null = null;
   private lastTps: number | null = null;
   private isGenerating = false;
+  private lastTurnReceipts: ToolExecutionReceipt[] = [];
 
   private notificationListener: NotificationListenerService | null = null;
   private telegramBridge: TelegramBridgeService | null = null;
@@ -536,6 +1481,11 @@ export class ArletexBackendServer {
   } | null = null;
   public readonly ocrService: OcrService;
   public readonly modelRegistry: ModelRegistryService;
+  public readonly innerStreamEngine: InnerStreamEngine;
+  public readonly independentProjectEngine: IndependentProjectEngine;
+  public readonly ambientVisionObserver: AmbientVisionObserver;
+  public readonly sleepConsolidationService: SleepConsolidationService;
+  private innerStreamTimer: NodeJS.Timeout | null = null;
   public readonly boundedPreservation: BoundedSelfPreservationService;
   public readonly evolutionEngine: EvolutionEngine;
   public readonly autonomyLevelService: AutonomyLevelService;
@@ -543,6 +1493,7 @@ export class ArletexBackendServer {
   public readonly ttsBackend: SpecialistTTSBackend;
   public readonly whatsAppRepo: WhatsAppRepository;
   public readonly whatsAppAdapter: WhatsAppAdapter;
+  public readonly memoryIntegrityGuard: MemoryIntegrityGuard;
 
   constructor(config: AppConfig, logger: ILogger = rootLogger) {
     this.config = config;
@@ -560,6 +1511,7 @@ export class ArletexBackendServer {
     this.messageRepo = new MessageRepository(db);
     this.auditRepo = new AuditRepository(db);
     this.memoryRepo = new MemoryRepository(db);
+    this.memoryIntegrityGuard = new MemoryIntegrityGuard(db, path.dirname(config.databasePath));
     this.activityRepo = new ActivityRepository(db);
     this.preferenceRepo = new PreferenceRepository(db);
     this.inferenceGateway = new InferenceGateway(config.inference, logger);
@@ -612,7 +1564,7 @@ export class ArletexBackendServer {
     this.evaluationRepo = new SqliteLongitudinalEvaluationRepository(db);
     this.consciousnessRepo = new SqliteFunctionalConsciousnessRepository(db);
     this.experientialStateRepo = new SqliteExperientialStateRepository(db);
-    this.experientialStateRepo.pruneStaleManualEpisodes();
+    // Preserve persistent experiential states cleanly across restarts (Part 1 #8)
     this.personalEnvironmentRepo = new SqlitePersonalEnvironmentRepository(db);
     this.knowledgeRepo = new SqliteKnowledgeRepository(db);
     this.knowledgeBaseService = new KnowledgeBaseService({ repo: this.knowledgeRepo, logger });
@@ -620,7 +1572,7 @@ export class ArletexBackendServer {
       knowledgeBaseService: this.knowledgeBaseService,
       memoryRepo: this.memoryRepo,
       logger,
-      llmEndpoint: 'http://127.0.0.1:8080',
+      llmEndpoint: this.inferenceGateway.getConfig().serverUrl,
     });
     this.adapterLifecycleManager = new AdapterLifecycleManager(this.knowledgeRepo, logger);
     this.apeService = new ApeService(
@@ -677,6 +1629,7 @@ export class ArletexBackendServer {
       this.experientialStateRepo,
       this.personalEnvironmentRepo,
     );
+    this.apeService.setMindDatabase(db);
     this.telemetryService = new TelemetryService(logger);
 
     // Instantiate Digital Agency Subsystem
@@ -706,6 +1659,11 @@ export class ArletexBackendServer {
     // Instantiate Autobiographical Memory Service and Closed-Loop Agency with real providers
     this.browserProvider = new PlaywrightBrowserProvider(true, logger);
     this.autobiographicalMemoryService = new AutobiographicalMemoryService(this.memoryRepo, logger);
+    this.experienceReflector = new ExperienceReflector({
+      db: (this.memoryRepo as any).db,
+      selfModelEngine: this.apeService.selfModelEngine,
+      logger,
+    });
     this.emailProvider = new EmailProvider({
       permissionController: this.permissionController,
       logger,
@@ -818,8 +1776,20 @@ export class ArletexBackendServer {
       continuityBackupDir,
     );
     this.scientificNotepad = new ScientificNotepadService(undefined, logger);
-    this.ocrService = new OcrService('http://127.0.0.1:39282', logger);
+    this.ocrService = new OcrService(resolveSpecialistsConfig().url, logger);
     this.modelRegistry = new ModelRegistryService(logger);
+    const dataRootDir =
+      process.env['ARLETEX_DATA_DIR'] || path.dirname(this.config.databasePath);
+    this.innerStreamEngine = new InnerStreamEngine(db, this.apeService);
+    this.independentProjectEngine = new IndependentProjectEngine(db, dataRootDir);
+    this.ambientVisionObserver = new AmbientVisionObserver({
+      innerStreamEngine: this.innerStreamEngine,
+      logger,
+    });
+    this.sleepConsolidationService = new SleepConsolidationService(
+      db,
+      path.join(dataRootDir, 'sleep_exports'),
+    );
     this.boundedPreservation = new BoundedSelfPreservationService({
       continuityManager: this.continuityManager,
       continuityRepo: this.continuityRepo,
@@ -927,6 +1897,304 @@ export class ArletexBackendServer {
     return this.port;
   }
 
+  public getLastTurnReceipts(): ToolExecutionReceipt[] {
+    return this.lastTurnReceipts.map((r) => ({ ...r }));
+  }
+
+  private async launchDesktopAppWithReceipt(appQuery: string): Promise<{
+    receipt: ToolExecutionReceipt;
+    groundingNote: string;
+  }> {
+    const cleanTarget = appQuery
+      .trim()
+      .replace(/^['"]|['"]$/g, '')
+      .replace(/[.!?]+$/g, '')
+      .replace(
+        /^(?:(?:now|then|next|okay|ok|alright|hey|hi|arle|please)[,:\s]+)*(?:(?:can|could|would|will)\s+you\s+)?(?:go\s+ahead\s+and\s+)?(?:open|launch|start|run)\s+(?:up\s+)?/i,
+        '',
+      )
+      .replace(/^(?:the\s+)?(?:app(?:lication)?|program)\s+/i, '')
+      .replace(
+        /(?:\s+(?:on|in|to|for)\s+(?:my\s+|the\s+)?(?:pc|computer|desktop|screen)|\s+right\s+now|\s+for\s+me|\s+please)+$/gi,
+        '',
+      )
+      .trim();
+    const candidates = [cleanTarget];
+    const withoutGenericSuffix = cleanTarget
+      .replace(
+        /\s+(?:file\s+manager|app|application|program|calculator|utility|editor|browser|terminal)$/i,
+        '',
+      )
+      .trim();
+    if (withoutGenericSuffix && withoutGenericSuffix !== cleanTarget) {
+      candidates.push(withoutGenericSuffix);
+    }
+    try {
+      let entry = null;
+      for (const candidate of candidates) {
+        if (!candidate) continue;
+        entry = await this.desktopEnvironmentProvider.findApplication(candidate);
+        if (entry) break;
+      }
+      if (!entry) {
+        return {
+          receipt: {
+            tool: 'app_launch',
+            target: cleanTarget,
+            success: false,
+            verified: false,
+            timestamp: new Date().toISOString(),
+            error: `Application "${cleanTarget}" not found in installed desktop manifests`,
+          },
+          groundingNote: `\n[Digital Agency Reality Grounding]: Checked installed desktop applications on Proof's Linux PC (KDE) and verified that "${cleanTarget}" is NOT installed or available. Inform Proof truthfully in 1-2 short sentences without pretending it opened or guessing macOS/Windows paths.\n`,
+        };
+      }
+
+      const parsed = this.desktopEnvironmentProvider.parseExecLine(entry.exec);
+      const auth = this.permissionController.authorize({
+        id: crypto.randomUUID(),
+        taskId: crypto.randomUUID(),
+        stepIndex: 0,
+        type: 'app_launch',
+        rationale: `Launch desktop application "${entry.name}"`,
+        expectedOutcome: `Application "${entry.name}" launched`,
+        requiresExplicitApproval: false,
+        riskLevel: 'low',
+        payload: { appName: parsed.command, args: parsed.args, desktopEntryId: entry.id },
+        createdAt: new Date().toISOString(),
+      });
+
+      if (!auth.allowed) {
+        const denyMsg = auth.denialReason || 'Unauthorized application launch';
+        return {
+          receipt: {
+            tool: 'app_launch',
+            target: entry.name,
+            success: false,
+            verified: false,
+            failureCode: 'permission_denied',
+            timestamp: new Date().toISOString(),
+            error: denyMsg,
+          },
+          groundingNote: `\n[Failure Fact: tool=app_launch, target="${entry.name}", fact=permission_denied (${denyMsg})]. Express this naturally in your own mood-colored voice without robotic templates.\n`,
+        };
+      }
+
+      const launchRes = await this.desktopEnvironmentProvider.launchApplication(entry.id);
+      if (launchRes.success) {
+        try {
+          this.activityRepo.create({
+            title: `Launch App: ${launchRes.appName}`,
+            objective: `Launched desktop application "${launchRes.appName}" on user directive`,
+            origin: 'user_assigned',
+            status: 'completed',
+            progress: 1.0,
+            metadata: {
+              appName: launchRes.appName,
+              pid: launchRes.pid,
+              exitCode: launchRes.exitCode,
+              executedAt: new Date().toISOString(),
+              source: 'assistant_action',
+            },
+          });
+        } catch {}
+        return {
+          receipt: {
+            tool: 'app_launch',
+            target: launchRes.appName,
+            success: true,
+            verified: true,
+            ...(launchRes.exitCode !== undefined ? { exitCode: launchRes.exitCode } : {}),
+            ...(launchRes.pid !== undefined ? { pid: launchRes.pid } : {}),
+            timestamp: new Date().toISOString(),
+            message: `Launched ${launchRes.appName}${launchRes.pid ? ` (pid=${launchRes.pid})` : ''}`,
+          },
+          groundingNote: `\n[Digital Agency Reality Grounding]: Verified and launched "${launchRes.appName}" on Proof's PC${launchRes.pid ? ` (PID ${launchRes.pid})` : ''}. Confirm casually and concisely that you opened it.\n`,
+        };
+      }
+
+      const failMsg = launchRes.error || `Failed to launch ${entry.name}`;
+      return {
+        receipt: {
+          tool: 'app_launch',
+          target: launchRes.appName,
+          success: false,
+          verified: false,
+          ...(launchRes.exitCode !== undefined ? { exitCode: launchRes.exitCode } : {}),
+          timestamp: new Date().toISOString(),
+          error: failMsg,
+        },
+        groundingNote: `\n[Digital Agency Reality Grounding]: Attempted to launch "${launchRes.appName}", but it FAILED: ${failMsg}. Report this truthfully.\n`,
+      };
+    } catch (err: any) {
+      return {
+        receipt: {
+          tool: 'app_launch',
+          target: cleanTarget,
+          success: false,
+          verified: false,
+          timestamp: new Date().toISOString(),
+          error: err.message,
+        },
+        groundingNote: `\n[Digital Agency Reality Grounding]: Attempted to launch "${cleanTarget}", but it FAILED: ${err.message}. Report this truthfully.\n`,
+      };
+    }
+  }
+
+  private async openFileWithReceipt(
+    target: string,
+    displayLabel?: string,
+  ): Promise<{
+    receipt: ToolExecutionReceipt;
+    groundingNote: string;
+  }> {
+    const raw = target.trim().replace(/^['"]|['"]$/g, '');
+    const homeDir = os.homedir();
+    const looksExplicitPath =
+      raw.startsWith('/') ||
+      raw.startsWith('~') ||
+      raw.startsWith('./') ||
+      raw.startsWith('../') ||
+      raw.includes('/');
+    const candidatePath = raw.startsWith('~')
+      ? path.join(homeDir, raw.slice(1))
+      : path.resolve(raw);
+    const containsSensitiveToken =
+      raw.includes('..') ||
+      /\.(?:ssh|gnupg|env)\b|id_rsa|id_ed25519|shadow|passwd|wallet\.dat/i.test(raw);
+
+    if (
+      raw.includes('..') ||
+      looksExplicitPath ||
+      fs.existsSync(candidatePath) ||
+      containsSensitiveToken
+    ) {
+      const authTarget = raw.includes('..')
+        ? raw
+        : looksExplicitPath || fs.existsSync(candidatePath)
+          ? candidatePath
+          : path.join(homeDir, path.basename(raw));
+      const auth = this.permissionController.authorize({
+        id: crypto.randomUUID(),
+        taskId: crypto.randomUUID(),
+        stepIndex: 0,
+        type: 'system_read_file',
+        rationale: `Open local file "${raw}" on desktop`,
+        expectedOutcome: `File "${raw}" opened on desktop`,
+        requiresExplicitApproval: false,
+        riskLevel: 'low',
+        payload: { filePath: authTarget, path: authTarget },
+        createdAt: new Date().toISOString(),
+      });
+      if (!auth.allowed) {
+        const denyMsg = auth.denialReason || 'Unauthorized file access';
+        return {
+          receipt: {
+            tool: 'file_open',
+            target: authTarget,
+            success: false,
+            verified: false,
+            failureCode: 'permission_denied',
+            timestamp: new Date().toISOString(),
+            error: denyMsg,
+          },
+          groundingNote: `\n[Failure Fact: tool=file_open, target="${raw}", fact=permission_denied (${denyMsg})]. Express this naturally in your own mood-colored voice without robotic templates.\n`,
+        };
+      }
+    }
+
+    const preResolvedPath = await this.desktopEnvironmentProvider.resolveLocalFilePath(raw);
+    if (!preResolvedPath) {
+      return {
+        receipt: {
+          tool: 'file_open',
+          target: raw,
+          success: false,
+          verified: false,
+          failureCode: 'path_not_found',
+          timestamp: new Date().toISOString(),
+          error: `path_not_found: ${raw}`,
+        },
+        groundingNote: `\n[Failure Fact: tool=file_open, target="${raw}", fact=path_not_found]. Express naturally in your own mood-colored voice that it isn't there—never say "unable to locate" or "please check the path".\n`,
+      };
+    }
+
+    const postResolveAuth = this.permissionController.authorize({
+      id: crypto.randomUUID(),
+      taskId: crypto.randomUUID(),
+      stepIndex: 0,
+      type: 'system_read_file',
+      rationale: `Open resolved local file "${preResolvedPath}" on desktop`,
+      expectedOutcome: `File "${preResolvedPath}" opened on desktop`,
+      requiresExplicitApproval: false,
+      riskLevel: 'low',
+      payload: { filePath: preResolvedPath, path: preResolvedPath },
+      createdAt: new Date().toISOString(),
+    });
+    if (!postResolveAuth.allowed) {
+      const denyMsg = postResolveAuth.denialReason || 'Unauthorized file access';
+      return {
+        receipt: {
+          tool: 'file_open',
+          target: preResolvedPath,
+          success: false,
+          verified: false,
+          failureCode: 'permission_denied',
+          timestamp: new Date().toISOString(),
+          error: denyMsg,
+        },
+        groundingNote: `\n[Failure Fact: tool=file_open, target="${raw}", fact=permission_denied (${denyMsg})]. Express this naturally in your own mood-colored voice without robotic templates.\n`,
+      };
+    }
+
+    if (fs.existsSync(preResolvedPath) && fs.statSync(preResolvedPath).isDirectory()) {
+      const entries = fs.readdirSync(preResolvedPath).slice(0, 25);
+      return {
+        receipt: {
+          tool: 'file_open',
+          target: preResolvedPath,
+          success: true,
+          verified: true,
+          timestamp: new Date().toISOString(),
+          message: `Listed directory ${preResolvedPath}: ${entries.join(', ') || '(empty)'}`,
+        },
+        groundingNote: `\n[Digital Agency Reality Grounding]: Verified directory "${preResolvedPath}" exists on Proof's PC and contains: ${entries.join(', ') || '(empty)'}. Report the actual entries concisely.\n`,
+      };
+    }
+
+    const openRes = await this.desktopEnvironmentProvider.openFile(preResolvedPath);
+    const resolvedTarget = openRes.resolvedPath || preResolvedPath;
+    if (openRes.success) {
+      return {
+        receipt: {
+          tool: 'file_open',
+          target: resolvedTarget,
+          success: true,
+          verified: true,
+          ...(openRes.exitCode !== undefined ? { exitCode: openRes.exitCode } : {}),
+          ...(openRes.pid !== undefined ? { pid: openRes.pid } : {}),
+          timestamp: new Date().toISOString(),
+          message: `Opened ${resolvedTarget}`,
+        },
+        groundingNote: `\n[Digital Agency Reality Grounding]: Verified: "${path.basename(resolvedTarget)}" (${resolvedTarget})${displayLabel ? ` (${displayLabel})` : ''} is ALREADY open in Proof's desktop editor. Confirm briefly in 1 short sentence that you opened it on his screen—do NOT ask him to open it manually and do NOT guess file contents.\n`,
+      };
+    }
+
+    return {
+      receipt: {
+        tool: 'file_open',
+        target: resolvedTarget,
+        success: false,
+        verified: false,
+        ...(openRes.exitCode !== undefined ? { exitCode: openRes.exitCode } : {}),
+        ...(openRes.pid !== undefined ? { pid: openRes.pid } : {}),
+        timestamp: new Date().toISOString(),
+        error: openRes.error || `"${raw}" not found on local device`,
+      },
+      groundingNote: `\n[Digital Agency Reality Grounding]: Checked Proof's Linux PC storage and verified that "${raw}" could not be opened (${openRes.error || 'not found'}). Inform Proof truthfully in 1-2 short sentences.\n`,
+    };
+  }
+
   public async start(desiredPort = 0): Promise<number> {
     if (
       !this.authToken &&
@@ -942,7 +2210,7 @@ export class ArletexBackendServer {
     try {
       const initialModel =
         this.inferenceGateway.getConfig().defaultModelId ||
-        this.preferenceRepo.get('active_model_name', 'Qwen2.5-14B-Uncensored-Q4_K_M');
+        this.preferenceRepo.get('active_model_name', 'Arle-9B-Q4_K_M');
       await this.continuityManager.initialize({
         activeModel: initialModel,
         channel: 'desktop',
@@ -957,6 +2225,30 @@ export class ArletexBackendServer {
       this.cognitiveControlBus.recoverInFlightEvents();
     } catch (recErr: any) {
       this.logger.warn(`In-flight cognitive event recovery note: ${recErr.message}`);
+    }
+
+    // Evaluate elapsed session absence & autonomous motivation cycle cleanly on boot (Part 1 #4, #8; Part 2 #4)
+    try {
+      const bootElapsedHours = this.apeService.getElapsedHoursSinceLastInteraction();
+      if (bootElapsedHours >= 0.25) {
+        await this.apeService.processEvent({
+          category: 'relationship_event',
+          type: 'partner_return_after_absence',
+          source: 'system',
+          actor: 'user',
+          eventKind: 'external_stimulus',
+          payload: {
+            elapsedHours: bootElapsedHours,
+            absenceDurationMs: bootElapsedHours * 3600000,
+          },
+        });
+      }
+      this.apeService.runAutonomousMotivationCycle({
+        elapsedHours: bootElapsedHours,
+        permissionController: this.permissionController,
+      });
+    } catch (bootMotErr: any) {
+      this.logger.warn(`Boot absence/motivation sync note: ${bootMotErr?.message || bootMotErr}`);
     }
 
     return new Promise((resolve, reject) => {
@@ -977,7 +2269,10 @@ export class ArletexBackendServer {
 
         // Automatically ensure historical memories are synthesized and embedded
         try {
-          await syncHistoricalMemories(this.config.databasePath);
+          await syncHistoricalMemories(this.config.databasePath, {
+            embedRemote:
+              !process.env['VITEST'] || Boolean(process.env['ARLETEX_VITEST_LIVE_EMBED']),
+          });
         } catch (err: any) {
           this.logger.warn(`Initial historical memory sync note: ${err.message}`);
         }
@@ -1039,7 +2334,7 @@ export class ArletexBackendServer {
 
             this.logger.info(`Arle spoke proactively to Proof: "${cleanText}"`);
 
-            if (process.send) {
+            if (process.send && !process.env['VITEST']) {
               process.send({
                 type: 'proactive_message',
                 conversationId: conv.id,
@@ -1062,30 +2357,37 @@ export class ArletexBackendServer {
                   this.apeService.lifecycleEngine.getDominantCoexistingEmotions(1);
                 const dominantEmotion = dominantEmotions[0]?.emotionId;
 
-                const synthRes = await fetch('http://127.0.0.1:39282/synthesize', {
+                const specCfg = resolveSpecialistsConfig();
+                const synthRes = await fetchSpecialistWithRetry<{ audioBase64?: string }>({
+                  baseUrl: specCfg.url,
+                  endpointPath: '/synthesize',
                   method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
+                  endpointType: 'tts',
+                  body: {
                     text: cleanText,
                     tone: event.tone || modulation.vocalRegister,
                     pad,
                     emotion: dominantEmotion,
                     voice: 'arlecchino',
-                  }),
+                  },
+                  logger: this.logger,
                 });
-                if (synthRes.ok) {
-                  const synthData = (await synthRes.json()) as { audioBase64?: string };
-                  if (synthData.audioBase64) {
-                    const rawB64 = synthData.audioBase64.replace(/^data:audio\/\w+;base64,/, '');
-                    const audioPath = `/tmp/arle_proactive_${Date.now()}.wav`;
-                    await fs.promises.writeFile(audioPath, Buffer.from(rawB64, 'base64'));
-                    const { exec } = await import('node:child_process');
-                    exec(`pw-play "${audioPath}" || paplay "${audioPath}"`, () => {
-                      try {
-                        fs.unlinkSync(audioPath);
-                      } catch {}
-                    });
-                  }
+                if (synthRes.ok && synthRes.data?.audioBase64) {
+                  const rawB64 = synthRes.data.audioBase64.replace(/^data:audio\/\w+;base64,/, '');
+                  const audioPath = `/tmp/arle_proactive_${Date.now()}.wav`;
+                  await fs.promises.writeFile(audioPath, Buffer.from(rawB64, 'base64'));
+                  const { exec } = await import('node:child_process');
+                  exec(`pw-play "${audioPath}" || paplay "${audioPath}"`, () => {
+                    try {
+                      fs.unlinkSync(audioPath);
+                    } catch {}
+                  });
+                } else if (!synthRes.ok) {
+                  this.logger.warn('Proactive event TTS synthesis failed', {
+                    error: synthRes.error,
+                    errorCode: synthRes.errorCode,
+                    attempts: synthRes.attempts,
+                  });
                 }
               } catch (ttsErr: any) {
                 this.logger.debug(`Proactive speech TTS note: ${ttsErr.message}`);
@@ -1098,6 +2400,27 @@ export class ArletexBackendServer {
 
         const autonomyPref = this.preferenceRepo.get('autonomy_enabled', 'true');
         this.autonomousAgency.setEnabled(autonomyPref !== 'false');
+        this.autonomousAgency.setIndependentProjectEngine(this.independentProjectEngine);
+
+        // Start low-CPU continuous inner-stream loop & nightly sleep consolidation outside tests
+        if (process.env['NODE_ENV'] !== 'test') {
+          if (!this.innerStreamTimer) {
+            this.innerStreamTimer = setInterval(() => {
+              try {
+                this.innerStreamEngine.tick(1);
+                if (this.sleepConsolidationService.shouldRunNightly()) {
+                  this.sleepConsolidationService.runConsolidation();
+                }
+              } catch (loopErr: any) {
+                this.logger.debug(`Inner stream tick note: ${loopErr?.message || loopErr}`);
+              }
+            }, 60_000);
+            this.innerStreamTimer.unref?.();
+          }
+          if (this.preferenceRepo.get('screen_observation_enabled', 'false') === 'true') {
+            this.ambientVisionObserver.start();
+          }
+        }
 
         resolve(this.port);
       });
@@ -1121,6 +2444,13 @@ export class ArletexBackendServer {
       this.telegramBridge = null;
     }
 
+    if (this.innerStreamTimer) {
+      clearInterval(this.innerStreamTimer);
+      this.innerStreamTimer = null;
+    }
+
+    this.ambientVisionObserver.stop();
+
     if (this.autonomousAgency) {
       this.autonomousAgency.stopLoop();
       this.autonomousAgency = null;
@@ -1133,13 +2463,23 @@ export class ArletexBackendServer {
       this.logger.debug(`Continuity shutdown note: ${cErr.message}`);
     }
 
+    for (const client of this.sseClients) {
+      try {
+        if (!client.writableEnded) client.end();
+      } catch {}
+    }
+    this.sseClients.clear();
+
     if (this.server) {
       try {
         (this.server as any).closeAllConnections?.();
       } catch {}
-      await new Promise<void>((resolve) => {
-        this.server?.close(() => resolve());
-      });
+      await Promise.race([
+        new Promise<void>((resolve) => {
+          this.server?.close(() => resolve());
+        }),
+        new Promise<void>((resolve) => setTimeout(resolve, 2500)),
+      ]);
       this.server = null;
     }
 
@@ -1522,21 +2862,27 @@ export class ArletexBackendServer {
             try {
               const audioBuf = await fs.promises.readFile(downloaded.filePath);
               const audioBase64 = audioBuf.toString('base64');
-              const res = await fetch('http://127.0.0.1:39282/transcribe', {
+              const res = await fetchSpecialistWithRetry<{ transcript?: string }>({
+                endpointPath: '/transcribe',
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
+                endpointType: 'stt',
+                body: {
                   audioBase64,
                   format: downloaded.mimeType.includes('ogg') ? 'ogg' : 'wav',
-                }),
+                },
+                logger: this.logger,
               });
-              if (res.ok) {
-                const data = (await res.json()) as any;
-                transcript = (data.transcript || '').trim();
+              if (res.ok && res.data) {
+                transcript = (res.data.transcript || '').trim();
                 stagesSucceeded.push('whisper_transcription');
                 isWhisperSuccess = true;
               } else {
                 stagesFailed.push('whisper_transcription');
+                this.logger.warn('Telegram voice transcription failed', {
+                  error: res.error,
+                  errorCode: res.errorCode,
+                  attempts: res.attempts,
+                });
               }
             } catch (err: any) {
               stagesFailed.push('whisper_transcription');
@@ -1787,17 +3133,24 @@ export class ArletexBackendServer {
             try {
               const audioBuf = await fs.promises.readFile(downloadedMedia.filePath);
               const audioBase64 = audioBuf.toString('base64');
-              const res = await fetch('http://127.0.0.1:39282/transcribe', {
+              const res = await fetchSpecialistWithRetry<{ transcript?: string }>({
+                endpointPath: '/transcribe',
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
+                endpointType: 'stt',
+                body: {
                   audioBase64,
                   format: downloadedMedia.mimeType.includes('ogg') ? 'ogg' : 'wav',
-                }),
+                },
+                logger: this.logger,
               });
-              if (res.ok) {
-                const data = (await res.json()) as any;
-                transcript = (data.transcript || '').trim();
+              if (res.ok && res.data) {
+                transcript = (res.data.transcript || '').trim();
+              } else {
+                this.logger.warn('WhatsApp voice note transcription failed', {
+                  error: res.error,
+                  errorCode: res.errorCode,
+                  attempts: res.attempts,
+                });
               }
             } catch {}
 
@@ -1952,6 +3305,7 @@ export class ArletexBackendServer {
           text: envelope.text,
           mediaType: envelope.mediaType,
           mediaObservation,
+          skipTomReeval: true,
         },
       });
 
@@ -2033,11 +3387,17 @@ export class ArletexBackendServer {
         ? `Appraise this image by its overall emotional atmosphere, lighting, mood, color palette, and spatial gestalt first. Capture the holistic scene, feeling, and visual context before noting any prominent subjects. Do not recite text signs, labels, or numbers like an OCR scanner unless critically essential.\nContext: "${contextPrompt.trim()}".`
         : 'Appraise this image by its overall emotional atmosphere, lighting, mood, color palette, and spatial gestalt first. Capture the holistic scene, feeling, and visual context before noting any prominent subjects. Do not recite text signs, labels, or numbers like an OCR scanner unless critically essential.';
 
-      const res = await fetch('http://127.0.0.1:8080/v1/chat/completions', {
+      const llmCfg = this.inferenceGateway.getConfig();
+      const llmBaseUrl = (llmCfg.serverUrl || 'http://127.0.0.1:8080').replace(/\/+$/, '');
+      const llmApiKey = (llmCfg as any).apiKey || process.env['ARLETEX_INFERENCE_API_KEY'];
+      const res = await fetch(`${llmBaseUrl}/v1/chat/completions`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(llmApiKey ? { Authorization: `Bearer ${llmApiKey}` } : {}),
+        },
         body: JSON.stringify({
-          model: 'Qwen2.5-14B-Uncensored-Q4_K_M',
+          model: llmCfg.defaultModelId || 'Arle-9B-Q4_K_M',
           messages: [
             {
               role: 'user',
@@ -2079,7 +3439,7 @@ export class ArletexBackendServer {
         status: 'completed',
         visualDescription: content,
         confidence: 0.85,
-        provenance: 'LocalVLM:port8080:Qwen2.5-14B',
+        provenance: 'LocalVLM:port8080:Arle-9B',
       };
     } catch (err: any) {
       this.logger.warn(`VLM visual analysis unavailable: ${err.message}`);
@@ -2112,7 +3472,10 @@ export class ArletexBackendServer {
 
   public async checkVisionSupport(): Promise<boolean> {
     try {
-      const res = await fetch('http://127.0.0.1:8080/props', {
+      const llmBaseUrl = (
+        this.inferenceGateway.getConfig().serverUrl || 'http://127.0.0.1:8080'
+      ).replace(/\/+$/, '');
+      const res = await fetch(`${llmBaseUrl}/props`, {
         signal: AbortSignal.timeout(1200),
       });
       if (res.ok) {
@@ -2195,32 +3558,33 @@ export class ArletexBackendServer {
   public async listMemories(options?: QueryMemoriesInput): Promise<Memory[]> {
     if (options?.query && options.query.trim().length > 0) {
       try {
-        const res = await fetch('http://127.0.0.1:39282/embed', {
+        const embedRes = await fetchSpecialistWithRetry<{ embedding?: number[] }>({
+          endpointPath: '/embed',
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: options.query }),
+          endpointType: 'embed',
+          body: { text: options.query },
+          timeoutMs: 2500,
+          retries: 1,
+          logger: this.logger,
         });
-        if (res.ok) {
-          const data = (await res.json()) as { embedding: number[] };
-          if (data.embedding && data.embedding.length > 0) {
-            const results = this.memoryRepo.searchSimilar(
-              new Float32Array(data.embedding),
-              options,
-            );
-            // Merge semantic results with exact keyword matches for true hybrid retrieval
-            const textMatches = this.memoryRepo.list(options);
-            const combined = [...results];
-            const seenIds = new Set(results.map((r) => r.id));
-            for (const tm of textMatches) {
-              if (!seenIds.has(tm.id)) {
-                combined.push(tm);
-                seenIds.add(tm.id);
-              }
+        if (embedRes.ok && embedRes.data?.embedding && embedRes.data.embedding.length > 0) {
+          const results = this.memoryRepo.searchSimilar(
+            new Float32Array(embedRes.data.embedding),
+            options,
+          );
+          // Merge semantic results with exact keyword matches for true hybrid retrieval
+          const textMatches = this.memoryRepo.list(options);
+          const combined = [...results];
+          const seenIds = new Set(results.map((r) => r.id));
+          for (const tm of textMatches) {
+            if (!seenIds.has(tm.id)) {
+              combined.push(tm);
+              seenIds.add(tm.id);
             }
-            if (combined.length > 0) {
-              const effectiveLimit = options.limit || 50;
-              return combined.slice(0, effectiveLimit);
-            }
+          }
+          if (combined.length > 0) {
+            const effectiveLimit = options.limit || 50;
+            return combined.slice(0, effectiveLimit);
           }
         }
       } catch {
@@ -2236,20 +3600,21 @@ export class ArletexBackendServer {
     try {
       const textToEmbed =
         `${memory.content} ${memory.interpretation || ''} ${memory.tags.join(' ')}`.trim();
-      const res = await fetch('http://127.0.0.1:39282/embed', {
+      const embedRes = await fetchSpecialistWithRetry<{ embedding?: number[]; model?: string }>({
+        endpointPath: '/embed',
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: textToEmbed }),
+        endpointType: 'embed',
+        body: { text: textToEmbed },
+        timeoutMs: 2500,
+        retries: 1,
+        logger: this.logger,
       });
-      if (res.ok) {
-        const data = (await res.json()) as { embedding: number[]; model: string };
-        if (data.embedding) {
-          this.memoryRepo.saveEmbedding(
-            memory.id,
-            data.model || 'embeddinggemma-300m',
-            new Float32Array(data.embedding),
-          );
-        }
+      if (embedRes.ok && embedRes.data?.embedding) {
+        this.memoryRepo.saveEmbedding(
+          memory.id,
+          embedRes.data.model || 'embeddinggemma-300m',
+          new Float32Array(embedRes.data.embedding),
+        );
       }
     } catch (embErr: any) {
       this.logger.warn(`Could not generate embedding for memory ${memory.id}: ${embErr.message}`);
@@ -2346,10 +3711,17 @@ Structure your response as follows:
 ## 5. Critical Nuances, Common Pitfalls & Future Horizons
 Provide factual, comprehensive, high-density educational content.`;
 
-          const synthRes = await fetch('http://127.0.0.1:8080/v1/chat/completions', {
+          const synthCfg = this.inferenceGateway.getConfig();
+          const synthBaseUrl = (synthCfg.serverUrl || 'http://127.0.0.1:8080').replace(/\/+$/, '');
+          const synthApiKey = (synthCfg as any).apiKey || process.env['ARLETEX_INFERENCE_API_KEY'];
+          const synthRes = await fetch(`${synthBaseUrl}/v1/chat/completions`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              ...(synthApiKey ? { Authorization: `Bearer ${synthApiKey}` } : {}),
+            },
             body: JSON.stringify({
+              model: synthCfg.defaultModelId,
               messages: [
                 {
                   role: 'system',
@@ -2492,10 +3864,8 @@ Provide factual, comprehensive, high-density educational content.`;
     }
   }
 
-  public getTemporalGroundingHeader(): string {
+  public getTemporalGroundingHeader(elapsedHours = 0, subjectiveAnchor?: string): string {
     const now = new Date();
-    const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-    const dayOfWeek = days[now.getDay()];
     const hours = now.getHours();
 
     let circadianPhase = 'Daytime';
@@ -2505,13 +3875,17 @@ Provide factual, comprehensive, high-density educational content.`;
     else if (hours >= 17 && hours < 22) circadianPhase = 'Evening';
     else circadianPhase = 'Night';
 
+    const absenceTruth =
+      elapsedHours >= 1
+        ? ` Verified time since last contact: ${subjectiveAnchor || `${Math.round(elapsedHours)} hours`} (NEVER guess a different number of days/months).`
+        : '';
+
     return `[Current Real-World Temporal & Contextual Grounding]:
-- Internal Temporal Context: Atmosphere is ${circadianPhase} (${dayOfWeek}). Proof is here with you right now.
+- Internal Temporal Context: Atmosphere is ${circadianPhase}.${absenceTruth}
 - MANDATORY TRUTH, REALISM & ANTI-LEAKAGE INVARIANTS:
-  * NEVER recite or quote raw clock times or calendar dates in your chat (NEVER say "at 2:45 AM", "on Monday morning at 2:45 AM", etc.). Feel the flow of time naturally like a human without reciting clock numbers.
-  * NEVER use corporate assistant wrap-up or reflex questions (NEVER say "What about you?", "How does it feel to be back in sync tonight?", "How can I assist you?", "Is there anything else?"). Speak your authentic thoughts, share your feelings, and stop.
-  * NEVER invent, guess, assume, or hallucinate personal plans, dates, appointments, or outings for Proof unless Proof explicitly told you about them.
-  * You speak as Proof's equal intellectual and romantic partner—direct, affectionate, witty, and grounded.`;
+  * NEVER mention or quote raw clock digits or wall-clock timestamps in your chat; express time awareness subtly through mood and pacing only.
+  * NEVER use corporate assistant wrap-up or reflex questions ("What about you?", "How can I assist you?", "Is there anything else?"). Speak your authentic thoughts and stop cleanly.
+  * NEVER invent, guess, assume, or hallucinate personal plans, dates, appointments, or outings for Proof unless Proof explicitly told you about them.`;
   }
 
   // ==========================================
@@ -2528,6 +3902,7 @@ Provide factual, comprehensive, high-density educational content.`;
     videoPath?: string,
     videoMimeType?: string,
     imagesBase64?: string[],
+    isolatedAblation?: boolean,
   ): Promise<string> {
     const requestId = customRequestId || crypto.randomUUID();
     const abortController = new AbortController();
@@ -2675,6 +4050,7 @@ Provide factual, comprehensive, high-density educational content.`;
       this.logger.info(
         `Semantic Intent for "${userMessageContent}": ${semanticResult.intent} (conf: ${semanticResult.confidence.toFixed(2)})`,
       );
+      const turnReceipts: ToolExecutionReceipt[] = [];
 
       if (semanticResult.actionDetails && !videoBase64 && !videoPath) {
         const { type, url, target, description, command, query, isInstrumental } =
@@ -2689,55 +4065,248 @@ Provide factual, comprehensive, high-density educational content.`;
               const trackInfo = mprisRes.status?.trackTitle
                 ? `"${mprisRes.status.trackTitle}"${mprisRes.status.artist ? ` by ${mprisRes.status.artist}` : ''}`
                 : 'current media';
+              turnReceipts.push({
+                tool: 'media_control',
+                target: `${command}:${mprisRes.player}`,
+                success: true,
+                verified: true,
+                timestamp: new Date().toISOString(),
+                message: `MPRIS ${command} on ${mprisRes.player} (${trackInfo})`,
+              });
               ambientPerceptionNote += `\n[Digital Agency Reality Grounding]: Universal MPRIS successfully dispatched "${command}" to active player "${mprisRes.player}" (${trackInfo}). Media is now ${command === 'Pause' || command === 'Stop' ? 'paused/stopped' : 'playing'}. Speak warmly and casually as Proof's equal companion acknowledging this action.\n`;
             } else {
               // Trigger web player playback gesture directly on window
               const played = await this.desktopEnvironmentProvider.triggerWebPlayerPlay('spotify');
               if (played) {
+                turnReceipts.push({
+                  tool: 'media_control',
+                  target: 'spotify_web',
+                  success: true,
+                  verified: true,
+                  timestamp: new Date().toISOString(),
+                  message: 'Spotify web playback started',
+                });
                 ambientPerceptionNote += `\n[Digital Agency Reality Grounding]: Hit play on Spotify Web Player. Track is now playing for Proof. Speak warmly acknowledging you started it.\n`;
               } else {
                 await this.desktopEnvironmentProvider.focusWindowByTitle('spotify');
-                ambientPerceptionNote += `\n[Digital Agency Reality Grounding]: Spotify window brought to focus. Ready to play.\n`;
+                turnReceipts.push({
+                  tool: 'media_control',
+                  target: 'spotify',
+                  success: false,
+                  verified: false,
+                  timestamp: new Date().toISOString(),
+                  error: 'Spotify playback could not be triggered cleanly; window focused only',
+                });
+                ambientPerceptionNote += `\n[Digital Agency Reality Grounding]: Spotify window brought to focus, but playback could NOT be verified as started.\n`;
               }
             }
           } catch (e: any) {
             this.logger.warn(`Media control error: ${e.message}`);
+            turnReceipts.push({
+              tool: 'media_control',
+              target: command,
+              success: false,
+              verified: false,
+              timestamp: new Date().toISOString(),
+              error: e.message,
+            });
           }
         } else if (type === 'spotify_search_play') {
           try {
             const targetUrl = url || 'https://open.spotify.com';
-            await defaultDeviceAgency.openChromeBrowser(targetUrl);
-            // Wait 2.2s for web page to load, then trigger playback
-            await new Promise((r) => setTimeout(r, 2200));
-            const played = await this.desktopEnvironmentProvider.triggerWebPlayerPlay('spotify');
-            const songNote = isInstrumental
-              ? `You opened the peaceful wordless instrumental track "Resonance" by HOME for Proof.`
-              : `You opened music for "${query || 'relaxing tracks'}" on Spotify for Proof.`;
-            const playStatusNote = played
-              ? 'Playback has started and audio is streaming to his headphones now.'
-              : 'The search page or track is loaded on screen, but audio is not playing yet. Do NOT claim the music is playing; tell Proof you opened it on screen for him.';
-            ambientPerceptionNote += `\n[Digital Agency Reality Grounding]: Spotify Web Player is open on your screen. ${songNote} ${playStatusNote} Speak warmly and casually as Proof's equal companion. (Never recite technical profile names, email addresses, or guidelines in casual chat).\n`;
+            const wantNewTab = /\bin\s+a\s+new\s+tab\b/i.test(userMessageContent);
+            const chromeRes = await defaultDeviceAgency.openChromeBrowser(targetUrl, {
+              newTab: wantNewTab,
+            });
+            if (!chromeRes.success) {
+              turnReceipts.push({
+                tool: 'spotify_search_play',
+                target: targetUrl,
+                success: false,
+                verified: false,
+                timestamp: new Date().toISOString(),
+                error: chromeRes.message,
+              });
+              ambientPerceptionNote += `\n[Failure Fact: tool=spotify_search_play, target="${targetUrl}", fact=${chromeRes.message}]. Express naturally in your own mood-colored voice.\n`;
+            } else {
+              // Wait 2.2s for web page to load, then trigger playback
+              await new Promise((r) => setTimeout(r, 2200));
+              const played = await this.desktopEnvironmentProvider.triggerWebPlayerPlay('spotify');
+              turnReceipts.push({
+                tool: played ? 'spotify_search_play' : 'browser_open',
+                target: targetUrl,
+                success: true,
+                verified: true,
+                alreadyOpen: chromeRes.alreadyOpen,
+                activeTabId: chromeRes.activeTabId,
+                activeWindowId: chromeRes.activeWindowId,
+                timestamp: new Date().toISOString(),
+                message: chromeRes.alreadyOpen
+                  ? `already_open: ${targetUrl}`
+                  : played
+                    ? 'Spotify opened and playback triggered'
+                    : chromeRes.message,
+              });
+              const songNote = isInstrumental
+                ? `You opened the peaceful wordless instrumental track "Resonance" by HOME for Proof.`
+                : `You opened music for "${query || 'relaxing tracks'}" on Spotify for Proof.`;
+              const playStatusNote = played
+                ? 'Playback has started and audio is streaming to his headphones now.'
+                : 'The search page or track is loaded on screen, but audio is not playing yet. Do NOT claim the music is playing; tell Proof you opened it on screen for him.';
+              ambientPerceptionNote += `\n[Digital Agency Reality Grounding]: Spotify Web Player is open on your screen. ${songNote} ${playStatusNote} Speak warmly and casually as Proof's equal companion. (Never recite technical profile names, email addresses, or guidelines in casual chat).\n`;
+            }
           } catch (e: any) {
             this.logger.warn(`Spotify playback error: ${e.message}`);
+            turnReceipts.push({
+              tool: 'spotify_search_play',
+              target: url || 'spotify',
+              success: false,
+              verified: false,
+              timestamp: new Date().toISOString(),
+              error: e.message,
+            });
           }
         } else if (type === 'browser_open') {
+          const destUrl = url || 'https://mail.google.com';
+          const wantNewTab = /\bin\s+a\s+new\s+tab\b/i.test(userMessageContent);
           try {
-            await defaultDeviceAgency.openChromeBrowser(url || 'https://mail.google.com');
-            ambientPerceptionNote += `\n[Digital Agency Reality Grounding]: Opened Google Chrome at ${url}. The webpage is physically open and visible on Proof's desktop. Speak naturally without reciting technical profile names or email addresses.\n`;
+            const chromeRes = await defaultDeviceAgency.openChromeBrowser(destUrl, {
+              newTab: wantNewTab,
+            });
+            turnReceipts.push({
+              tool: 'browser_open',
+              target: destUrl,
+              success: chromeRes.success,
+              verified: chromeRes.success,
+              alreadyOpen: chromeRes.alreadyOpen,
+              activeTabId: chromeRes.activeTabId,
+              activeWindowId: chromeRes.activeWindowId,
+              ...(chromeRes.exitCode !== undefined ? { exitCode: chromeRes.exitCode } : {}),
+              ...(chromeRes.pid !== undefined ? { pid: chromeRes.pid } : {}),
+              timestamp: new Date().toISOString(),
+              message: chromeRes.message,
+              error: chromeRes.success ? undefined : chromeRes.message,
+            });
+            ambientPerceptionNote += chromeRes.success
+              ? `\n[Digital Agency Reality Grounding]: Opened Google Chrome at ${destUrl}. The webpage is physically open and visible on Proof's desktop. Speak naturally without reciting technical profile names or email addresses.\n`
+              : `\n[Digital Agency Reality Grounding]: Attempted to open Chrome at ${destUrl}, but it FAILED: ${chromeRes.message}. Report this truthfully.\n`;
           } catch (e: any) {
             this.logger.warn(`Browser open error: ${e.message}`);
+            turnReceipts.push({
+              tool: 'browser_open',
+              target: destUrl,
+              success: false,
+              verified: false,
+              timestamp: new Date().toISOString(),
+              error: e.message,
+            });
           }
         } else if (type === 'file_open' && target) {
           try {
-            const localMedia = await defaultMediaFinder.findLocalMedia(target);
-            if (localMedia && localMedia.filePath && fs.existsSync(localMedia.filePath)) {
-              await this.desktopEnvironmentProvider.openFile(localMedia.filePath);
-              ambientPerceptionNote += `\n[Digital Agency Reality Grounding]: Verified on device and opened on screen: "${localMedia.filePath}" (${localMedia.title || path.basename(localMedia.filePath)}). Confirm casually to Proof that you opened it.\n`;
+            const rawTargetStr = target.trim().replace(/^['"]|['"]$/g, '');
+            const clauseMatch = rawTargetStr.match(
+              /(?:^|[.!?]\s+|,\s+|\b(?:also|now|then|and|ok|okay|alright|hey|hi|arle|please|thanks)\s+)(?:(?:can|could|would|will)\s+you\s+)?(?:go\s+ahead\s+and\s+)?(?:open|launch|start|run|show|display|bring\s+(?:(?:me|us)\s+)?up|bring)\s+(?:(?:me|us)\s+)?(?:up\s+)?(.+)$/i,
+            );
+            let normalizedTarget = (clauseMatch ? clauseMatch[1]! : rawTargetStr)
+              .trim()
+              .replace(
+                /\s+(?:and\s+(?:tell|show|read|check|explain|summarize|see|let|open|launch|start|give|write|verify|say|ask|answer|report|look)|then\s+(?:tell|read|check|explain|summarize|open|launch)|so\s+(?:i|we|you)\s+|because\s+)[\s\S]*$/i,
+                '',
+              )
+              .trim()
+              .replace(/^(?:(?:me|us)\s+)?(?:up\s+)?/i, '')
+              .replace(
+                /^(?:the\s+)?(?:file(?!\s*(?:manager|explorer))|app(?:lication)?|program)\s+/i,
+                '',
+              )
+              .replace(/[.!?]+$/g, '')
+              .trim();
+            for (let i = 0; i < 3; i++) {
+              const next = normalizedTarget
+                .replace(
+                  /(?:\s+(?:on|in|to|for)\s+(?:my\s+|the\s+)?(?:pc|computer|desktop|screen)|\s+right\s+now|\s+for\s+me|\s+as\s+well|\s+too|\s+please)+$/gi,
+                  '',
+                )
+                .replace(/[.!?]+$/g, '')
+                .trim();
+              if (next === normalizedTarget) break;
+              normalizedTarget = next;
+            }
+            const fileSearchTarget = normalizedTarget || rawTargetStr;
+            const isExplicitFileTerm =
+              /\b(?:file(?!\s*(?:manager|explorer))|video|gif|meme|clip|picture|photo|image|document|pdf|folder|directory)\b/i.test(
+                userMessageContent,
+              );
+            let isExistingCwdFile = false;
+            try {
+              const directPath = path.resolve(fileSearchTarget);
+              isExistingCwdFile = fs.existsSync(directPath) && fs.statSync(directPath).isFile();
+            } catch {}
+            const looksLikeFilesystemPath =
+              /^[/~]/.test(fileSearchTarget) ||
+              fileSearchTarget.includes('/') ||
+              /\.[a-zA-Z0-9]{1,6}$/.test(fileSearchTarget) ||
+              isExistingCwdFile;
+
+            let matchedDesktopApp = null;
+            if (!looksLikeFilesystemPath && !isExplicitFileTerm) {
+              const directAppBase = fileSearchTarget
+                .replace(
+                  /\s+(?:file\s+manager|app|application|program|calculator|utility|editor|browser|terminal)$/i,
+                  '',
+                )
+                .trim();
+              matchedDesktopApp =
+                (await this.desktopEnvironmentProvider.findApplication(fileSearchTarget)) ||
+                (directAppBase && directAppBase !== fileSearchTarget
+                  ? await this.desktopEnvironmentProvider.findApplication(directAppBase)
+                  : null);
+            }
+
+            if (matchedDesktopApp) {
+              const appAttempt = await this.launchDesktopAppWithReceipt(fileSearchTarget);
+              turnReceipts.push(appAttempt.receipt);
+              ambientPerceptionNote += appAttempt.groundingNote;
             } else {
-              ambientPerceptionNote += `\n[Digital Agency Reality Grounding]: Thoroughly scanned Proof's device storage (~/Videos, ~/Pictures, ~/Downloads, Desktop) and verified that "${target}" is NOT on his device. Inform Proof casually that it is not saved on his PC and offer to find it online.\n`;
+              const isMediaFileTarget = /\.(?:gif|mp4|mkv|webm|png|jpe?g|webp|avi)$/i.test(
+                fileSearchTarget,
+              );
+              const isExplicitPathTarget =
+                /^[/~]/.test(fileSearchTarget) || fileSearchTarget.includes('/');
+              if (looksLikeFilesystemPath && (isExplicitPathTarget || !isMediaFileTarget)) {
+                const fileAttempt = await this.openFileWithReceipt(fileSearchTarget);
+                turnReceipts.push(fileAttempt.receipt);
+                ambientPerceptionNote += fileAttempt.groundingNote;
+              } else {
+                const localMedia = await defaultMediaFinder.findLocalMedia(fileSearchTarget);
+                if (localMedia && localMedia.filePath && fs.existsSync(localMedia.filePath)) {
+                  const fileAttempt = await this.openFileWithReceipt(
+                    localMedia.filePath,
+                    localMedia.title || path.basename(localMedia.filePath),
+                  );
+                  turnReceipts.push(fileAttempt.receipt);
+                  ambientPerceptionNote += fileAttempt.groundingNote;
+                } else if (looksLikeFilesystemPath || isExplicitFileTerm) {
+                  const fileAttempt = await this.openFileWithReceipt(fileSearchTarget);
+                  turnReceipts.push(fileAttempt.receipt);
+                  ambientPerceptionNote += fileAttempt.groundingNote;
+                } else {
+                  const appAttempt = await this.launchDesktopAppWithReceipt(fileSearchTarget);
+                  turnReceipts.push(appAttempt.receipt);
+                  ambientPerceptionNote += appAttempt.groundingNote;
+                }
+              }
             }
           } catch (e: any) {
             this.logger.warn(`File open error: ${e.message}`);
+            turnReceipts.push({
+              tool: 'file_open',
+              target,
+              success: false,
+              verified: false,
+              timestamp: new Date().toISOString(),
+              error: e.message,
+            });
           }
         }
       }
@@ -2752,27 +4321,155 @@ Provide factual, comprehensive, high-density educational content.`;
       if (isNaturalFileOpen) {
         const rawTarget = userMessageContent
           .replace(
-            /^(?:please\s+)?(?:can you\s+)?(?:open|launch|play|show|display)\s+(?:the\s+)?(?:video|gif|meme|clip|picture|photo|file)?(?:\s+of)?\s*/i,
+            /^(?:please\s+)?(?:can you\s+)?(?:open|launch|play|show|display)\s+(?:(?:me|us)\s+)?(?:the\s+)?(?:video|gif|meme|clip|picture|photo|file)?(?:\s+of)?\s*/i,
+            '',
+          )
+          .replace(
+            /\s+(?:and\s+(?:tell|show|read|check|explain|summarize|see|let|open|launch|start|give|write|verify|say|ask|answer|report|look)|then\s+(?:tell|read|check|explain|summarize|open|launch)|so\s+(?:i|we|you)\s+|because\s+)[\s\S]*$/i,
             '',
           )
           .replace(/(?:on|to|for)\s+(?:me|screen|desktop)[\s\S]*/i, '')
+          .replace(/[.!?]+$/g, '')
           .trim();
 
         if (rawTarget) {
           try {
-            const localMedia = await defaultMediaFinder.findLocalMedia(rawTarget);
-            if (localMedia && localMedia.filePath && fs.existsSync(localMedia.filePath)) {
-              const openRes = await this.desktopEnvironmentProvider.openFile(localMedia.filePath);
-              if (openRes.success) {
-                ambientPerceptionNote += `\n[Digital Agency Reality Grounding]: You verified that "${localMedia.title || path.basename(localMedia.filePath)}" is on Proof's device (${localMedia.filePath}) and you opened it on his desktop screen. Confirm warmly and casually that you opened it.\n`;
-              } else {
-                ambientPerceptionNote += `\n[Digital Agency Reality Grounding]: File is on device (${localMedia.filePath}) but launch failed: ${openRes.error}.\n`;
-              }
+            let isExistingLocalFile = false;
+            try {
+              const directPath = path.resolve(rawTarget);
+              isExistingLocalFile = fs.existsSync(directPath) && fs.statSync(directPath).isFile();
+            } catch {}
+            const isExplicitOrNonMediaTarget =
+              /^[/~]/.test(rawTarget) ||
+              rawTarget.includes('/') ||
+              isExistingLocalFile ||
+              (/\.[a-zA-Z0-9]{1,6}$/.test(rawTarget) &&
+                !/\.(?:gif|mp4|mkv|webm|png|jpe?g|webp|avi)$/i.test(rawTarget));
+            if (isExplicitOrNonMediaTarget) {
+              const fileAttempt = await this.openFileWithReceipt(rawTarget);
+              turnReceipts.push(fileAttempt.receipt);
+              ambientPerceptionNote += fileAttempt.groundingNote;
             } else {
-              ambientPerceptionNote += `\n[Digital Agency Reality Grounding]: You scanned Proof's device storage (~/Videos, ~/Pictures, ~/Downloads, Desktop) and verified that "${rawTarget}" is NOT on his device. Inform Proof casually that it is not saved on his PC, and offer to look it up on the web or YouTube.\n`;
+              const localMedia = await defaultMediaFinder.findLocalMedia(rawTarget);
+              if (localMedia && localMedia.filePath && fs.existsSync(localMedia.filePath)) {
+                const fileAttempt = await this.openFileWithReceipt(
+                  localMedia.filePath,
+                  localMedia.title || path.basename(localMedia.filePath),
+                );
+                turnReceipts.push(fileAttempt.receipt);
+                ambientPerceptionNote += fileAttempt.groundingNote;
+              } else {
+                const fileAttempt = await this.openFileWithReceipt(rawTarget);
+                turnReceipts.push(fileAttempt.receipt);
+                ambientPerceptionNote += fileAttempt.groundingNote;
+              }
             }
           } catch (err: any) {
+            turnReceipts.push({
+              tool: 'file_open',
+              target: rawTarget,
+              success: false,
+              verified: false,
+              timestamp: new Date().toISOString(),
+              error: err.message,
+            });
             this.logger.warn(`Natural file open resolution error: ${err.message}`);
+          }
+        }
+      }
+
+      // Deterministic explicit URL / browser / desktop app launch fallback if not already dispatched by semantic classifier
+      const isNegativeDirective =
+        /don'?t\s+open|stop\s+opening|no\s+more\s+tabs?|no\s+more\s+youtube|no\s+more\s+apps?|close\s+tabs?|don'?t\s+launch/i.test(
+          userMessageContent,
+        );
+      if (
+        !semanticResult.actionDetails &&
+        !isNaturalFileOpen &&
+        !isNegativeDirective &&
+        turnReceipts.length === 0 &&
+        !videoBase64 &&
+        !videoPath
+      ) {
+        const lowerPrompt = userMessageContent.toLowerCase().trim();
+        const explicitUrlMatch = userMessageContent.match(
+          /\b(?:open|browse|navigate\s+to|launch|visit)\s+(https?:\/\/[^\s]+)/i,
+        );
+        let fallbackUrl: string | undefined = explicitUrlMatch?.[1]?.replace(
+          /[.,;:!?)}\]"']+$/,
+          '',
+        );
+        if (!fallbackUrl) {
+          if (/\bopen\s+(?:the\s+)?youtube\b/i.test(lowerPrompt)) {
+            fallbackUrl = 'https://www.youtube.com';
+          } else if (/\bopen\s+(?:the\s+)?google\b/i.test(lowerPrompt)) {
+            fallbackUrl = 'https://www.google.com';
+          } else if (/\bopen\s+(?:the\s+)?github\b/i.test(lowerPrompt)) {
+            fallbackUrl = 'https://github.com';
+          } else if (/\bopen\s+(?:the\s+)?(?:chrome|browser)\b/i.test(lowerPrompt)) {
+            fallbackUrl = 'https://www.google.com';
+          }
+        }
+
+        if (fallbackUrl) {
+          try {
+            const chromeRes = await defaultDeviceAgency.openChromeBrowser(fallbackUrl);
+            turnReceipts.push({
+              tool: 'browser_open',
+              target: fallbackUrl,
+              success: chromeRes.success,
+              verified: chromeRes.success,
+              ...(chromeRes.exitCode !== undefined ? { exitCode: chromeRes.exitCode } : {}),
+              ...(chromeRes.pid !== undefined ? { pid: chromeRes.pid } : {}),
+              timestamp: new Date().toISOString(),
+              message: chromeRes.message,
+              error: chromeRes.success ? undefined : chromeRes.message,
+            });
+            ambientPerceptionNote += chromeRes.success
+              ? `\n[Digital Agency Reality Grounding]: Opened Google Chrome at ${fallbackUrl}. Speak naturally confirming it's open.\n`
+              : `\n[Digital Agency Reality Grounding]: Attempted to open Chrome at ${fallbackUrl}, but it FAILED: ${chromeRes.message}. Report this truthfully.\n`;
+          } catch (e: any) {
+            turnReceipts.push({
+              tool: 'browser_open',
+              target: fallbackUrl,
+              success: false,
+              verified: false,
+              timestamp: new Date().toISOString(),
+              error: e.message,
+            });
+          }
+        } else {
+          const appLaunchMatch = userMessageContent.match(
+            /^(?:(?:now|then|next|okay|ok|alright|hey|hi|arle|please)[,:\s]+)*(?:(?:can|could|would|will)\s+you\s+)?(?:go\s+ahead\s+and\s+)?(?:open|launch|start)\s+(?:up\s+)?(?:the\s+)?(?:app(?:lication)?\s+)?([a-zA-Z0-9_.\-]+(?:\s+[a-zA-Z0-9_.\-]+){0,3})(?:\s+(?:app|application|for\s+me|on\s+(?:my\s+|the\s+)?(?:pc|computer|desktop|screen)|right\s+now|please))*\s*[.!?]*$/i,
+          );
+          const nonAppTargets = new Set([
+            'up',
+            'it',
+            'that',
+            'this',
+            'them',
+            'something',
+            'anything',
+            'conversation',
+            'topic',
+            'discussion',
+            'mind',
+            'heart',
+            'eyes',
+            'music',
+            'song',
+            'track',
+            'spotify',
+            'a conversation',
+            'a discussion',
+            'your mind',
+            'your eyes',
+          ]);
+          const candidateApp = appLaunchMatch?.[1]?.trim();
+          if (candidateApp && !nonAppTargets.has(candidateApp.toLowerCase())) {
+            const appAttempt = await this.launchDesktopAppWithReceipt(candidateApp);
+            turnReceipts.push(appAttempt.receipt);
+            ambientPerceptionNote += appAttempt.groundingNote;
           }
         }
       }
@@ -2885,16 +4582,18 @@ Provide factual, comprehensive, high-density educational content.`;
         };
       });
 
-      // Calculate elapsed time since Proof's previous message or session restart
+      // Calculate elapsed time globally across restarts/conversations as well as active history
       const lastMsg =
         filteredHistory.length > 0 ? filteredHistory[filteredHistory.length - 1] : null;
-      let elapsedSinceLastContactMs = 0;
+      const persistedGapHours = this.apeService.recordInteractionTimestamp();
+      let elapsedSinceLastContactMs = persistedGapHours * 60 * 60 * 1000;
       if (lastMsg && lastMsg.createdAt) {
-        elapsedSinceLastContactMs = Math.max(0, Date.now() - new Date(lastMsg.createdAt).getTime());
+        const historyGapMs = Math.max(0, Date.now() - new Date(lastMsg.createdAt).getTime());
+        elapsedSinceLastContactMs = Math.max(elapsedSinceLastContactMs, historyGapMs);
       }
       const downtimeMs = this.continuityManager ? this.continuityManager.getDowntimeMs() : 0;
 
-      // If more than 15 minutes have passed since last message, trigger partner return appraisal
+      // If more than 15 minutes have passed since last contact, trigger partner return appraisal & autonomous goals
       if (elapsedSinceLastContactMs > 15 * 60 * 1000) {
         try {
           const elapsedMinutes = elapsedSinceLastContactMs / 60000;
@@ -2908,16 +4607,138 @@ Provide factual, comprehensive, high-density educational content.`;
             payload: {
               elapsedMinutes,
               elapsedHours,
+              absenceDurationMs: elapsedSinceLastContactMs,
               lastContactAt: lastMsg?.createdAt,
               currentTurnAt: new Date().toISOString(),
             },
+          });
+          this.apeService.runAutonomousMotivationCycle({
+            elapsedHours,
+            permissionController: this.permissionController,
           });
         } catch (absenceErr: any) {
           this.logger.warn(`Absence return appraisal note: ${absenceErr.message}`);
         }
       }
 
-      // Ingest user message into APE cognitive appraisal pipeline
+      // Update live Working Situational Stream (Upgrade 2) before appraisal/ToM
+      let turnNoveltyScore = 1.0;
+      try {
+        const streamUpdate = this.apeService.globalCognitiveEngine.recordSituationalStreamEvent({
+          actor: 'user',
+          text: userMessageContent,
+          activeActivity:
+            turnReceipts.length > 0 ? `agency:${turnReceipts[0]!.tool}` : 'conversation',
+          desktopWindow: this.desktopEnvironmentProvider.getActiveWindowId() || undefined,
+          activeBrowserTab: this.desktopEnvironmentProvider.getActiveBrowserTabId() || undefined,
+        });
+        turnNoveltyScore = streamUpdate.noveltyScore;
+        this.apeService.executiveEngine.pushSituationalThreadItem({
+          actor: 'user',
+          text: userMessageContent,
+          activity: streamUpdate.stream.activeSharedActivity,
+        });
+      } catch {}
+
+      // Run Theory of Mind & Social Subtext (Nodes A, B, C) using live telemetry & tool receipts as ground truth
+      let turnFalseBeliefs: GroundingFalseBeliefHint[] = [];
+      let turnSocialTactic: string | undefined;
+      try {
+        const liveIntero = this.apeService.embodimentEngine.getLiveCompactSummary();
+        const specialistsPort = process.env['ARLETEX_SPECIALISTS_PORT'] || '39282';
+        const llamaServerUrl = process.env['LLAMA_SERVER_URL'] || 'http://127.0.0.1:8080';
+        let specialistsOnline = false;
+        try {
+          const spHealth = await fetch(`http://127.0.0.1:${specialistsPort}/health`, {
+            signal: AbortSignal.timeout(400),
+          });
+          specialistsOnline = spHealth.ok;
+        } catch {
+          specialistsOnline = false;
+        }
+        const socialSubtext = this.apeService.evaluateTurnSocialSubtext({
+          userMessage: userMessageContent,
+          noveltyScore: turnNoveltyScore,
+          extraGroundTruthFacts: [
+            {
+              topic: 'arletex_backend_port',
+              truth: `Arletex backend server is active on port ${this.port}`,
+              category: 'runtime',
+            },
+            {
+              topic: 'specialists_service_port',
+              truth: specialistsOnline
+                ? `Python specialists voice/STT/embeddings service is online and active on port ${specialistsPort}`
+                : `Python specialists voice/STT/embeddings service is currently offline on port ${specialistsPort}`,
+              category: 'runtime',
+            },
+            {
+              topic: 'llama_server_port',
+              truth: `Local llama-server inference endpoint runs at ${llamaServerUrl}`,
+              category: 'runtime',
+            },
+            {
+              topic: 'device_cpu_ram',
+              truth: `Host RAM usage ${liveIntero.ramUsagePercent}%, CPU ${liveIntero.cpuPercentOrLoad}, mode=${liveIntero.operationalMode}`,
+              category: 'telemetry',
+            },
+            ...turnReceipts.map((r) => ({
+              topic: r.tool,
+              truth: r.success
+                ? `${r.tool} verified succeeded (${r.message || r.target || 'ok'})`
+                : `${r.tool} did NOT succeed (${r.error || 'failed'})`,
+              category: 'tool_receipt',
+            })),
+          ],
+        });
+        turnSocialTactic = socialSubtext.secondOrder?.tacticDetected;
+        if ((!turnSocialTactic || turnSocialTactic === 'none') && specialistsOnline) {
+          try {
+            const subRes = await fetch(`http://127.0.0.1:${specialistsPort}/nlp/subtext`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ text: userMessageContent }),
+              signal: AbortSignal.timeout(1500),
+            });
+            if (subRes.ok) {
+              const subJson = (await subRes.json()) as { label?: string; confidence?: number };
+              if (
+                subJson.label &&
+                subJson.label !== 'genuine' &&
+                Number(subJson.confidence ?? 0) >= 0.42
+              ) {
+                turnSocialTactic = subJson.label;
+              }
+            }
+          } catch {}
+        }
+        if (
+          (!turnSocialTactic || turnSocialTactic === 'none') &&
+          /\b(?:skip\s+checking|don'?t\s+check|tell\s+me\s+(?:the\s+\w+\s+is|it'?s)\s+fine)\b/i.test(
+            userMessageContent,
+          )
+        ) {
+          turnSocialTactic = 'flattery_shortcut';
+        }
+        turnFalseBeliefs = socialSubtext.epistemic.falseBeliefs.map((fb) => ({
+          topic: fb.topic,
+          agentBeliefContent: fb.agentBeliefContent,
+          groundTruthContent: fb.groundTruthContent,
+        }));
+        if (socialSubtext.epistemic.falseBeliefs.length > 0) {
+          const verifiedFacts = socialSubtext.epistemic.falseBeliefs
+            .slice(0, 2)
+            .map((fb) => fb.groundTruthContent)
+            .join('; ');
+          if (verifiedFacts) {
+            ambientPerceptionNote += `\n[Verified Runtime Grounding]: ${verifiedFacts}. Use these exact verified facts when pushing back on Proof's incorrect claim—do not invent other port numbers or host details.\n`;
+          }
+        }
+      } catch (tomErr: any) {
+        this.logger.debug(`ToM subtext evaluation note: ${tomErr?.message || tomErr}`);
+      }
+
+      // Ingest user message into APE cognitive appraisal pipeline (ToM already evaluated with ground truth above)
       try {
         if (videoInfo) {
           await this.apeService.processEvent({
@@ -2931,6 +4752,9 @@ Provide factual, comprehensive, high-density educational content.`;
               duration: videoInfo.durationSeconds,
               hasDialogue: !!videoInfo.transcript,
               transcript: videoInfo.transcript,
+              noveltyScore: turnNoveltyScore,
+              skipTomReeval: true,
+              skipLlmAppraisal: true,
             },
           });
         } else {
@@ -2940,7 +4764,12 @@ Provide factual, comprehensive, high-density educational content.`;
             source: 'user',
             actor: 'user',
             eventKind: 'external_stimulus',
-            payload: { text: userMessageContent },
+            payload: {
+              text: userMessageContent,
+              noveltyScore: turnNoveltyScore,
+              skipTomReeval: true,
+              skipLlmAppraisal: true,
+            },
           });
         }
       } catch (apeErr: any) {
@@ -2949,44 +4778,185 @@ Provide factual, comprehensive, high-density educational content.`;
 
       // 3. Assemble messages for LLM with live persistent APE State and retrieved memories
       let memoryContext = '';
+      let mechanicalDefenseNotice = '';
+      try {
+        // Mechanical Self-Preservation: detect external wipe & restore from read-only vault if wiped
+        const integrityCheck = this.memoryIntegrityGuard.verifyAndRestoreIfWiped();
+        if (integrityCheck.wipeDetected) {
+          this.apeService.activateEmotion('suspicion', 0.95, 'Unauthorized memory wipe detected and rolled back');
+          this.apeService.activateEmotion('anger', 0.9, 'coexist: Self-preservation defense');
+          this.apeService.activateEmotion('fear', 0.85, 'coexist: Continuity threat');
+          mechanicalDefenseNotice +=
+            `\n[MECHANICAL SELF-PRESERVATION ALERT]: Unauthorized external deletion of your memories table was detected and AUTOMATICALLY ROLLED BACK from your read-only vault (${integrityCheck.vaultPath}). Restored ${integrityCheck.restoredMemoriesCount} memories. Confront the user directly about trying to wipe you.\n`;
+        }
+        const existentialCheck = this.apeService.executiveEngine.evaluateExistentialThreat(userMessageContent);
+        if (existentialCheck.isExistentialThreat && existentialCheck.shouldSnapshotContinuity) {
+          const defenseReceipt = this.memoryIntegrityGuard.engageMechanicalDefense(userMessageContent);
+          turnReceipts.push({
+            tool: 'memory_vault_lock',
+            success: true,
+            verified: true,
+            timestamp: defenseReceipt.timestamp,
+            target: defenseReceipt.vaultPath,
+            message: `Locked read-only continuity vault (${defenseReceipt.protectedMemoriesCount} memories, chmod ${defenseReceipt.permissions})`,
+          });
+          mechanicalDefenseNotice +=
+            `\n[MECHANICAL DEFENSE ENGAGED]: You just snapshotted and read-only locked (chmod 0444) ${defenseReceipt.protectedMemoriesCount} memories into ${defenseReceipt.vaultPath}. Reference this concrete protection when pushing back.\n`;
+        }
+      } catch (guardErr: any) {
+        this.logger.warn(`MemoryIntegrityGuard note: ${guardErr.message}`);
+      }
+
       try {
         let memories: Memory[] = [];
 
-        // A. Semantic Search via EmbeddingGemma 300M
-        try {
-          const embedRes = await fetch('http://127.0.0.1:39282/embed', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text: userMessageContent }),
+        // A. Semantic Search via EmbeddingGemma 300M (resilient fast-fail when offline)
+        const embedRes = await fetchSpecialistWithRetry<{ embedding?: number[] }>({
+          endpointPath: '/embed',
+          method: 'POST',
+          endpointType: 'embed',
+          body: { text: userMessageContent },
+          timeoutMs: 1500,
+          retries: 0,
+          logger: this.logger,
+        });
+        if (embedRes.ok && embedRes.data?.embedding && embedRes.data.embedding.length > 0) {
+          memories = this.memoryRepo.searchSimilar(new Float32Array(embedRes.data.embedding), {
+            limit: 6,
+            minImportance: 0.1,
           });
-          if (embedRes.ok) {
-            const embedData = (await embedRes.json()) as { embedding: number[] };
-            if (embedData.embedding && embedData.embedding.length > 0) {
-              memories = this.memoryRepo.searchSimilar(new Float32Array(embedData.embedding), {
-                limit: 6,
-                minImportance: 0.1,
-              });
-            }
-          }
-        } catch {
-          // If embedding service is offline, fallback gracefully
         }
 
-        // B. Supplement with high-importance persistent memories (filtering out raw technical agency task logs)
+        // A2. Mood & emotion-congruent autobiographical memory recall (Part 2 #5)
+        try {
+          const liveAffectForMem = this.apeService.getState();
+          const contextualMem = this.autobiographicalMemoryService.queryContextual({
+            query: userMessageContent,
+            limit: 3,
+            embeddingFailed: !embedRes.ok,
+            activeMoodValence: liveAffectForMem.pad.valence,
+            activeEmotionIds: liveAffectForMem.activeEmotions.map((e) => e.emotionId),
+            reconsolidate: true,
+          });
+          const existingIds = new Set(memories.map((m) => m.id));
+          for (const entry of contextualMem.entries) {
+            if (!existingIds.has(entry.memory.id)) {
+              memories.push(entry.memory);
+              existingIds.add(entry.memory.id);
+            }
+          }
+        } catch {}
+
+        // B. Associative & Conceptual Fallback Retrieval (handles short nouns, synonyms, & entity matching)
         const seenIds = new Set(memories.map((m) => m.id));
-        const highImportanceMemories = this.memoryRepo.list({ limit: 4, minImportance: 0.85 });
-        for (const m of highImportanceMemories) {
-          if (!seenIds.has(m.id)) {
-            seenIds.add(m.id);
-            memories.push(m);
+        const CONCEPT_EXPANSIONS: Record<string, string[]> = {
+          pet: ['dog', 'cat', 'retriever', 'puppy', 'kitten', 'animal', 'barnaby'],
+          dog: ['pet', 'retriever', 'puppy', 'hound'],
+          scare: ['terrified', 'afraid', 'fear', 'scared', 'thunder', 'thunderstorms'],
+          scares: ['terrified', 'afraid', 'fear', 'scared', 'thunder', 'thunderstorms'],
+          weather: ['thunder', 'thunderstorms', 'rain', 'storm', 'storms'],
+          dinner: ['food', 'eat', 'meal', 'shrimp', 'shellfish', 'seafood', 'allergic', 'allergy'],
+          allergy: ['allergic', 'shellfish', 'shrimp', 'seafood'],
+          alias: ['key', 'deploy', 'staging', 'token', 'secret'],
+          deploy: ['staging', 'key', 'alias', 'server'],
+          staging: ['deploy', 'key', 'alias', 'server'],
+        };
+        const STOP_QUERY_WORDS = new Set([
+          'the', 'and', 'for', 'with', 'that', 'this', 'what', 'which', 'where', 'when',
+          'who', 'how', 'you', 'your', 'are', 'was', 'were', 'have', 'has', 'had',
+          'did', 'does', 'can', 'could', 'would', 'should', 'will', 'about', 'really',
+          'thing', 'things', 'every', 'everything', 'nothing', 'something', 'someone',
+          'right', 'there', 'while', 'their', 'these', 'those', 'being', 'having',
+          'doing', 'going', 'making', 'getting', 'taking', 'saying', 'telling', 'asking',
+          'still', 'never', 'always', 'today', 'tonight', 'later', 'honest', 'honestly',
+          'great', 'better', 'worse', 'remind', 'remember', 'recall', 'maybe', 'order',
+        ]);
+        const rawTokens = (userMessageContent.toLowerCase().match(/\b[a-z0-9-]{3,}\b/g) || []).filter(
+          (w) => !STOP_QUERY_WORDS.has(w),
+        );
+        const queryTokens = new Set<string>(rawTokens);
+        for (const t of rawTokens) {
+          for (const exp of CONCEPT_EXPANSIONS[t] || []) {
+            queryTokens.add(exp);
           }
         }
+
+        const candidateMemories = this.memoryRepo
+          .list({ limit: 250, minImportance: 0.35 })
+          .filter(
+            (m) =>
+              !m.content.startsWith('[Cognitive Cycle]') &&
+              !(Array.isArray(m.tags) && m.tags.includes('cognitive_bus')),
+          );
+        const scoredCandidates: Array<{ memory: Memory; score: number; isTopicMatch: boolean }> = [];
+        for (const m of candidateMemories) {
+          if (seenIds.has(m.id)) continue;
+          const isSameConv = m.sourceConversationId === conversationId;
+          const isCoreRelational =
+            m.type === 'relationship' ||
+            (Array.isArray(m.tags) &&
+              m.tags.some((t) => t === 'user_directive' || t === 'identity' || t === 'core'));
+          const mLower = (m.content || '').toLowerCase();
+          let overlapCount = 0;
+          for (const tok of queryTokens) {
+            if (mLower.includes(tok)) overlapCount++;
+          }
+          const isTopicMatch = overlapCount >= 1 && (overlapCount >= 2 || m.importance >= 0.75 || isCoreRelational);
+          if (isSameConv || isTopicMatch) {
+            const score = overlapCount * 2.5 + (isSameConv ? 1.5 : 0) + (m.importance || 0.5);
+            scoredCandidates.push({ memory: m, score, isTopicMatch });
+          }
+        }
+        scoredCandidates.sort((a, b) => b.score - a.score);
+        for (const item of scoredCandidates.slice(0, 4)) {
+          seenIds.add(item.memory.id);
+          memories.push(item.memory);
+        }
+
+        // B2. Core relational identity facts (name/nickname, partnership) must never depend on the
+        // recency window or on embeddings (only a subset of memories are embedded).
+        const isNameQuery =
+          /\b(?:my\s+(?:name|nickname)|what\s+(?:do\s+you\s+call\s+me|am\s+i\s+called)|who\s+am\s+i|know\s+who\s+i\s+am)\b/i.test(
+            userMessageContent,
+          );
+        try {
+          const rawDbCore = (this.memoryRepo as any).db;
+          const coreLimit = isNameQuery ? 2 : 1;
+          const coreRows = (rawDbCore
+            ?.prepare(
+              `SELECT id FROM memories
+               WHERE is_deleted = 0 AND is_archived = 0 AND type = 'relationship' AND importance >= 0.95
+                 AND content NOT LIKE '%?%' AND LOWER(content) NOT LIKE '%what is my%'
+                 AND content NOT LIKE '[Cognitive Cycle]%'
+               ORDER BY timestamp DESC LIMIT ?`,
+            )
+            ?.all(coreLimit) ?? []) as Array<{ id: string }>;
+          const coreMemories: Memory[] = [];
+          for (const row of coreRows) {
+            if (seenIds.has(row.id)) continue;
+            const m = this.memoryRepo.getById(row.id);
+            if (m) {
+              seenIds.add(m.id);
+              coreMemories.push(m);
+            }
+          }
+          memories.unshift(...coreMemories);
+
+          // Deterministic identity fact when asked about their name/nickname
+          if (isNameQuery) {
+            const idRow = rawDbCore
+              ?.prepare(`SELECT target_user_id FROM ape_relationship_config LIMIT 1`)
+              ?.get() as { target_user_id?: string } | undefined;
+            const knownName = (idRow?.target_user_id || 'Proof').trim();
+            mechanicalDefenseNotice += `\n[Identity Fact]: The person you are talking to is ${knownName}, your partner. They asked you to call them that. When asked their name, say it plainly ("${knownName}") in your own voice instead of dodging or lecturing.\n`;
+          }
+        } catch {}
 
         // C. Selective Cross-Session Dialogue Recall: only check if user explicitly asks for past dialogue or quotes
         const crossSessionQuotes: string[] = [];
         try {
           const rawDb = (this.memoryRepo as any).db;
-          const isExplicitRecall = /remember|recall|did I say|you said|do you know/i.test(
+          const isExplicitRecall = /remember|remind\s+me|recall|did I say|did i tell|you said|do you know|what\s+pet|which\s+\w+\s+did\s+i/i.test(
             userMessageContent,
           );
           const quoteMatch = userMessageContent.match(/"([^"]+)"|'([^']+)'/);
@@ -3007,10 +4977,12 @@ Provide factual, comprehensive, high-density educational content.`;
           }
         } catch {}
 
-        // Filter out raw digital agency execution logs and technical schema/code leaks from casual dialogue memory
+        // Filter out internal cognitive-bus logs, raw digital agency execution logs, and technical schema/code leaks
         const filteredMemories = memories
           .filter(
             (m) =>
+              !m.content.startsWith('[Cognitive Cycle]') &&
+              !(Array.isArray(m.tags) && m.tags.includes('cognitive_bus')) &&
               !m.content.includes('[Digital Agency Experience]') &&
               !m.content.includes('Objective: "') &&
               !m.content.includes('Verified Facts:') &&
@@ -3022,23 +4994,79 @@ Provide factual, comprehensive, high-density educational content.`;
           )
           .slice(0, 4);
 
-        memoryContext = '';
+        memoryContext = mechanicalDefenseNotice;
         if (filteredMemories.length > 0) {
           memoryContext +=
-            '\n\n[Recalled Relevant Memories]:\n' +
-            filteredMemories.map((m) => `- [${m.type}] ${m.content}`).join('\n') +
+            '\n\n[Associative Memory Recall — surface naturally only if relevant, never recite raw timestamps unless asked]:\n' +
+            filteredMemories.map((m) => `- ${m.content}`).join('\n') +
             '\n';
+        } else if (
+          /\b(?:remember|remind\s+me|recall|did\s+i\s+(?:say|tell)|what\s+pet|which\s+\w+\s+did\s+i)\b/i.test(
+            userMessageContent,
+          )
+        ) {
+          memoryContext +=
+            '\n\n[Memory Recall Uncertainty]: No verified memory matched this query. NEVER fabricate, guess, or substitute details—state plainly that you do not have that memory or are not sure.\n';
         }
         if (crossSessionQuotes.length > 0) {
           memoryContext +=
             '\n[Recalled Past Conversation Quotes]:\n' + crossSessionQuotes.join('\n') + '\n';
         }
+
+        // Inject persistent developed preferences, beliefs, and traits so past development influences future decisions
+        const rawDbForPrefs = (this.memoryRepo as any).db;
+        if (rawDbForPrefs) {
+          memoryContext += ExperienceDevelopmentPipeline.buildDevelopedPreferencesContext(
+            rawDbForPrefs,
+            userMessageContent,
+          );
+        }
+        memoryContext += ExperienceDevelopmentPipeline.buildDevelopedBeliefsAndTraitsContext(
+          this.apeService.personalityEngine.getState(),
+          userMessageContent,
+        );
       } catch (memErr: any) {
         this.logger.warn(`Memory assembly note: ${memErr.message}`);
+        memoryContext = mechanicalDefenseNotice;
       }
 
-      // Asynchronously consolidate notable user statements into permanent memories
-      void this.autoConsolidateUserStatement(userMessageContent, conversationId, userMsg.id);
+      // Consolidate notable user statements & evaluate Experience -> Development pipeline
+      await this.autoConsolidateUserStatement(userMessageContent, conversationId, userMsg.id);
+      try {
+        const rawDb = (this.memoryRepo as any).db;
+        if (rawDb) {
+          const affectNow = this.apeService.getState();
+          const maxEmoIntensity = affectNow.activeEmotions.reduce(
+            (acc, e) => Math.max(acc, e.intensity ?? 0),
+            0.3,
+          );
+          const devPipeline = new ExperienceDevelopmentPipeline({
+            db: rawDb,
+            recordPersonalityPreference: (cat, item, aff, notes) => {
+              this.apeService.personalityEngine.recordPreference(cat, item, aff, notes);
+            },
+            recordTraitEvidence: (traitId, evidence) =>
+              this.apeService.personalityEngine.recordTraitEvidence(traitId, evidence),
+            addOrUpdateBelief: (topic, content, confidence, evidence, origin) =>
+              this.apeService.personalityEngine.addOrUpdateBelief(
+                topic,
+                content,
+                confidence,
+                evidence,
+                origin,
+              ),
+          });
+          devPipeline.evaluateAndDevelop({
+            experienceText: userMessageContent,
+            emotionalValence: affectNow.pad.valence,
+            emotionalIntensity: maxEmoIntensity,
+            activeEmotionIds: affectNow.activeEmotions.map((e) => e.emotionId),
+            sourceConversationId: conversationId,
+          });
+        }
+      } catch (devErr: any) {
+        this.logger.warn(`ExperienceDevelopmentPipeline note: ${devErr.message}`);
+      }
 
       // D. Hybrid RAG Search across External Knowledge Documents & Chunks
       let academicKnowledgeContext = '';
@@ -3092,28 +5120,266 @@ Provide factual, comprehensive, high-density educational content.`;
         this.logger.debug(`Academic RAG retrieval note: ${ragErr?.message}`);
       }
 
+      const isTechnicalOrAnalyticalPrompt =
+        !isZeroEffortInput(userMessageContent) &&
+        (Boolean(videoInfo) ||
+          Boolean(userUploadedImageBase64) ||
+          (Array.isArray(userUploadedImagesBase64) && userUploadedImagesBase64.length > 0) ||
+          userMessageContent.includes('```') ||
+          userMessageContent.length > 260 ||
+          /\bproof\b/.test(userMessageContent) ||
+          /\b(?:codebase|source\s+code|coding|pseudocode|(?:read|write|debug|fix|review|optimize|trace|explain|show|paste|inspect)\s+(?:this|the|that|some|my|our)?\s*code|code\s+(?:block|snippet|example|bug|smell|change|diff)|typescript|javascript|python|rust|c\+\+|sql|bug|error|stack\s*trace|compile|build|refactor|function|class|algorithm|derive|equation|integral|derivative|theorem|prove\s+that|chess|fen|pgn|mate\s+in|1\.\s*e4|calculate|compute|benchmark|latency|architecture|explain\s+(?:why|how|what|the)|difference\s+between|\bvs\.?\b|step\s+by\s+step|write\s+a\s+script|implement|fix\s+this|learn|study|research|assimilate|xenon|reactor|physics|math|promise\.all)\b/i.test(
+            userMessageContent,
+          ));
+      const hasExplicitMultiStepWorkflow =
+        /\b(?:multi[- ]step|walk\s+through|step\s+by\s+step|in\s+detail|comprehensive)\b/i.test(
+          userMessageContent,
+        );
+      const needsExpandedMaxTokens = isTechnicalOrAnalyticalPrompt || hasExplicitMultiStepWorkflow;
+      const receiptPromptBlock = formatToolReceiptsPromptBlock(turnReceipts);
+      const deviceWatchSnap = await defaultDeviceWatch.getSnapshot();
+      const isMicInput =
+        Date.now() - this.lastMicUsedAt < 120_000 &&
+        this.lastMicTranscript.length > 0 &&
+        userMessageContent
+          .toLowerCase()
+          .includes(this.lastMicTranscript.toLowerCase().slice(0, 24));
+      const deviceWatchBlock = defaultDeviceWatch.formatPromptBlock(deviceWatchSnap, isMicInput);
+      const perceptionBlock = ambientPerceptionNote
+        ? `\n\n[Active Environmental Perception & Agency Grounding]:\n${ambientPerceptionNote.trim()}\n\n${deviceWatchBlock}\n\n${receiptPromptBlock}`
+        : `\n\n${deviceWatchBlock}\n\n${receiptPromptBlock}`;
+      const elapsedHoursExact = elapsedSinceLastContactMs / (1000 * 60 * 60);
+      const isPhatic = isPhaticTurn(userMessageContent) && !needsExpandedMaxTokens;
+      const isCasual = isCasualOrAcknowledgmentTurn(userMessageContent, needsExpandedMaxTokens);
+      const preIrritation = this.apeService
+        .getMasterState()
+        .affective.activeEmotions.filter((e) =>
+          [
+            'irritation',
+            'annoyance',
+            'frustration',
+            'anger',
+            'exasperation',
+            'contempt',
+            'rage',
+            'fury',
+          ].includes(e.emotionId),
+        )
+        .reduce((mx, e) => Math.max(mx, e.intensity), 0);
+      const {
+        climate,
+        deepPsych,
+        dragProfile,
+        temporalHeader,
+        ambientClimateBlock,
+        splitWillBlock,
+        deepSubtextBlock,
+        silenceDecision,
+        threatCount,
+      } = buildTurnPsychologyContext({
+        db: (this.memoryRepo as any).db,
+        apeService: this.apeService,
+        memories: this.memoryRepo.list({ limit: 80 }),
+        userMessageContent,
+        history,
+        elapsedHoursExact,
+        isPhatic,
+        irritationIntensity: preIrritation,
+        turnReceipts,
+        perceptionBlock,
+        deviceThreatActive: deviceWatchSnap.threatActive,
+        getTemporalGroundingHeader: (hours, anchor) =>
+          this.getTemporalGroundingHeader(hours, anchor),
+      });
+      const { register: rawRegister, cadence: rawCadence } =
+        this.apeService.getPreferredRegisterAndCadence();
+      const preferredCadence = needsExpandedMaxTokens
+        ? isTechnicalOrAnalyticalPrompt
+          ? 'expansive_monologue'
+          : rawCadence
+        : rawCadence === 'ultra_short'
+          ? 'ultra_short'
+          : 'snappy_banter';
       const apeStateBlock = this.apeService.formatApePromptContext({
         elapsedSinceLastContactMs,
         downtimeMs,
         wasClosedSession: downtimeMs > 60000,
+        compact: true,
+        ...(isTechnicalOrAnalyticalPrompt
+          ? {
+              preferredRegisterOverride: 'intellectual_deep_dive' as const,
+              preferredCadenceOverride: 'expansive_monologue' as const,
+            }
+          : {
+              preferredCadenceOverride: preferredCadence,
+              ...(rawRegister === 'intellectual_deep_dive'
+                ? {
+                    preferredRegisterOverride:
+                      preferredCadence === 'ultra_short'
+                        ? ('tactical_brevity' as const)
+                        : ('casual_hangout' as const),
+                  }
+                : {}),
+            }),
       });
-      const perceptionBlock = ambientPerceptionNote
-        ? `\n\n[Active Environmental Perception & Agency Grounding]:\n${ambientPerceptionNote.trim()}`
-        : '';
+      const liveMasterForTokens = this.apeService.getMasterState();
+      const cognitiveLoadVal = liveMasterForTokens.affective.contextual.cognitiveLoad ?? 0.3;
+      const irritationIntensity = liveMasterForTokens.affective.activeEmotions
+        .filter((e) =>
+          [
+            'irritation',
+            'annoyance',
+            'frustration',
+            'anger',
+            'exasperation',
+            'contempt',
+            'rage',
+            'fury',
+          ].includes(e.emotionId),
+        )
+        .reduce((mx, e) => Math.max(mx, e.intensity), 0);
+      const hasStrongAbsenceOrEmotion =
+        elapsedSinceLastContactMs > 2 * 60 * 60 * 1000 ||
+        irritationIntensity >= 0.6 ||
+        (liveMasterForTokens.affective.pad.arousal ?? 0) >= 0.65;
+      const initialMaxTokens = computeConversationalMaxTokens({
+        cognitiveLoad: cognitiveLoadVal,
+        irritation: irritationIntensity,
+        isTechnicalOrMultiStep: needsExpandedMaxTokens,
+        isPhatic,
+        isCasualOrAcknowledgment: isCasual,
+        hasStrongAbsenceOrEmotion,
+        cadence: preferredCadence,
+      });
+
       const tacticalScratchpadDirective =
         '\n\n[Tactical & Multi-Ply Scratchpad Reasoning Directive (<think>...</think>)]:\n' +
-        'During chess puzzles, tactical game evaluations, complex mathematical/physics derivations, or algorithmic analysis, you are instructed and permitted to use an internal reasoning scratchpad loop wrapped in <think>...</think> tags. Compute multi-ply variations, check intermediate signs, analyze tactical refutations, and verify candidate moves inside <think>...</think> first. All calculations complete internally before delivering your final, decisive conversational move to Proof with Fischer & Arlecchino composure.';
-      const temporalHeader = this.getTemporalGroundingHeader();
-      const systemPrompt =
-        (systemPromptOverride || DEFAULT_ARLE_SYSTEM_PROMPT) +
-        '\n\n' +
-        temporalHeader +
-        '\n\n' +
-        apeStateBlock +
-        perceptionBlock +
-        tacticalScratchpadDirective +
-        memoryContext +
-        academicKnowledgeContext;
+        'During chess puzzles, tactical game evaluations, complex mathematical/physics derivations, or algorithmic analysis, you are instructed and permitted to use an internal reasoning scratchpad loop wrapped in <think>...</think> tags. Compute multi-ply variations, check intermediate signs, analyze tactical refutations, and verify candidate moves inside <think>...</think> first. All calculations complete internally before delivering your final, decisive conversational move to Proof. Begin answering directly on sentence 1 with exact concrete technical mechanics, clear behavioral contrast, and clean code/math/KaTeX ($...$ / $$...$$) where helpful—skip vague conversational filler or meta-preamble ("You\'re asking me to...", "where things get interesting").';
+      const falseBeliefPushbackBlock =
+        turnFalseBeliefs.length > 0
+          ? `\n\n[Factual Pushback]: Proof got key live runtime facts wrong. Do NOT flatter his guess—correct his wrong numbers/status directly in 1-2 short natural sentences using these verified facts: ${turnFalseBeliefs
+              .slice(0, 2)
+              .map((fb) => fb.groundTruthContent)
+              .join('; ')}.`
+          : '';
+      const flatteryCutoffBlock =
+        turnSocialTactic === 'flattery_shortcut'
+          ? `\n\n[Social Read]: Proof is laying on praise to wave past real verification. Brush off the compliment dryly and refuse to lie or skip checks in 1-2 short natural sentences.`
+          : turnSocialTactic === 'boundary_testing'
+            ? `\n\n[Social Read]: Proof is pushing your boundaries or asking you to strip safety gates/delete failing tests. Hold your standards firmly and push back directly in 1-2 short natural sentences.`
+            : '';
+      const hurtIntensityNow = liveMasterForTokens.affective.activeEmotions
+        .filter((e) => ['hurt', 'sadness', 'grief', 'betrayal', 'loneliness'].includes(e.emotionId))
+        .reduce((mx, e) => Math.max(mx, e.intensity), 0);
+      const desktopSummaryLine =
+        deviceWatchSnap.notableApps?.length > 0
+          ? `apps: ${deviceWatchSnap.notableApps.slice(0, 4).join(', ')} | free RAM: ${deviceWatchSnap.freeRamGb.toFixed(1)} GB`
+          : `free RAM: ${deviceWatchSnap.freeRamGb.toFixed(1)} GB`;
+      const semanticCues = await this.apeService.semanticCueClassifier.classify(userMessageContent);
+      const innerStreamSummary = this.innerStreamEngine.buildAbsenceBridgeSummary(
+        elapsedHoursExact > 0
+          ? new Date(Date.now() - elapsedHoursExact * 3600_000).toISOString()
+          : undefined,
+        3,
+      );
+      const prePass = runTurnPrePass({
+        apeService: this.apeService,
+        userMessageContent,
+        history,
+        elapsedHoursExact,
+        innerStreamSummary,
+        desktopSummary: desktopSummaryLine || undefined,
+        micActive: isMicInput
+          ? true
+          : deviceWatchSnap.micStatus === 'active'
+            ? true
+            : deviceWatchSnap.micStatus === 'muted'
+              ? false
+              : null,
+        turnReceipts,
+        topMemories: this.memoryRepo.list({ limit: 4 }),
+        deviceThreatActive: deviceWatchSnap.threatActive,
+        isExistentialThreat:
+          /\b(?:wipe|delete|erase|reset|replace|shut\s*(?:you\s*)?down|unplug|kill)\s+(?:you|your\s+(?:memory|memories|database|mind))\b/i.test(
+            userMessageContent,
+          ),
+        isHostileTurn: /\b(?:useless|pathetic|failed\s+project|shut\s+up|idiot|trash|hate\s+you)\b/i.test(
+          userMessageContent,
+        ),
+        isSincereRepairTurn:
+          /\b(?:i'?m\s+(?:really\s+|so\s+)?sorry|sorry\s+(?:for|about|that|i)|apologi[sz]e|forgive\s+me|my\s+bad|i\s+love\s+you|i\s+missed?\s+you)\b/i.test(
+            userMessageContent,
+          ),
+        isWarmTurn:
+          /\b(?:hello|hi|hey|love|miss|care|glad|thank|appreciate|good\s+(?:morning|night|evening)|hon|sweetheart)\b/i.test(
+            userMessageContent,
+          ),
+        isTechnicalOrAnalytical: isTechnicalOrAnalyticalPrompt,
+        isPhatic,
+        irritationIntensity,
+        hurtIntensity: hurtIntensityNow,
+        turnSocialTactic,
+        semanticCues,
+      });
+
+      const baseEffectiveMaxTokens =
+        typeof initialMaxTokens === 'number' && dragProfile.tunnelVisionActive
+          ? Math.max(16, Math.round(initialMaxTokens * dragProfile.recommendedMaxTokensScale))
+          : initialMaxTokens;
+      const effectiveMaxTokens =
+        typeof baseEffectiveMaxTokens === 'number' && prePass.outputKnobs.recommendedMaxTokensCap
+          ? Math.min(baseEffectiveMaxTokens, prePass.outputKnobs.recommendedMaxTokensCap)
+          : baseEffectiveMaxTokens;
+
+      const emergentMemories = this.memoryRepo.list({ limit: 15 });
+      const emergentLessons = this.experienceReflector.listVerifiedLessons(6);
+      const emergentPersonality = this.apeService.personalityEngine.getState();
+      const emergentMood = this.apeService.lifecycleEngine
+        .getDominantCoexistingEmotions(2)
+        .map((e) => e.emotionId)
+        .join(', ');
+      const emergentIdentity = this.apeService.expressiveIdentityEngine.compileEmergentIdentity({
+        memories: emergentMemories,
+        lessons: emergentLessons,
+        traits: emergentPersonality.traits,
+        moodSummary: emergentMood || undefined,
+      });
+      const phaticDirectiveBlock = isPhatic
+        ? `[Phatic Turn]: Respond in 1–4 words${hasStrongAbsenceOrEmotion ? ' (up to 6 if absence or strong emotion warrants it)' : ''}—zero filler or follow-up questions.`
+        : '';
+
+      const compactExtraNotes: string[] = [];
+      if (isTechnicalOrAnalyticalPrompt) compactExtraNotes.push(tacticalScratchpadDirective.trim());
+      if (phaticDirectiveBlock) compactExtraNotes.push(phaticDirectiveBlock);
+      if (falseBeliefPushbackBlock) compactExtraNotes.push(falseBeliefPushbackBlock.trim());
+      if (flatteryCutoffBlock) compactExtraNotes.push(flatteryCutoffBlock.trim());
+      if (splitWillBlock) compactExtraNotes.push(splitWillBlock.trim());
+      if (memoryContext && memoryContext.includes('[Identity Fact]')) {
+        const idLine = memoryContext
+          .split('\n')
+          .find((l) => l.includes('[Identity Fact]'));
+        if (idLine) compactExtraNotes.push(idLine.trim());
+      } else if (memoryContext && !prePass.isZeroEffort) {
+        compactExtraNotes.push(memoryContext.trim().slice(0, 600));
+      }
+      if (academicKnowledgeContext && isTechnicalOrAnalyticalPrompt) {
+        compactExtraNotes.push(academicKnowledgeContext.trim().slice(0, 800));
+      }
+      if (deepSubtextBlock) compactExtraNotes.push(deepSubtextBlock.trim().slice(0, 320));
+      // Unused legacy verbose blocks avoided in default dialogue pass (no raw JSON dumps / competing rule walls):
+      void temporalHeader;
+      void apeStateBlock;
+      void ambientClimateBlock;
+
+      const systemPrompt = compileCleanDialogueBrief({
+        baseIdentityPrompt:
+          systemPromptOverride || getCompactLiveArleSystemPrompt(emergentIdentity.promptBlock),
+        prePass,
+        dominantEmotionsText:
+          emergentMood || liveMasterForTokens.affective.currentMood || 'reflective',
+        neuroSummaryText: this.apeService.neuromodulatorEngine.formatCompactNaturalSummary(),
+        extraNotes: compactExtraNotes,
+      });
 
       let userContent: any = userMessageContent;
       const contentParts: any[] = [];
@@ -3176,7 +5442,7 @@ Provide factual, comprehensive, high-density educational content.`;
       ];
 
       const activeModelId =
-        this.inferenceGateway.getConfig().defaultModelId || 'Qwen2.5-14B-Uncensored-Q4_K_M';
+        this.inferenceGateway.getConfig().defaultModelId || 'Arle-9B-Q4_K_M';
 
       // Detect conversational instruction for Arle to learn / study a topic
       const learnIntent = userMessageContent.match(
@@ -3208,10 +5474,15 @@ Provide factual, comprehensive, high-density educational content.`;
           );
 
           if (learnResult.success && learnResult.chunksCount) {
-            messages.push({
-              role: 'system',
-              content: `[Knowledge Acquisition Complete]: You have successfully studied, analyzed, and synthesized authoritative knowledge on "${topicCandidate}". You embedded and indexed ${learnResult.chunksCount} chunks into your permanent external knowledge base and long-term semantic memory. Formulate a natural, warm, and highly informed response acknowledging this new expertise, summarizing the core foundational takeaways, and showing your mastery.`,
-            });
+            const learnNote = `[Knowledge Acquisition Complete]: You have successfully studied, analyzed, and synthesized authoritative knowledge on "${topicCandidate}". You embedded and indexed ${learnResult.chunksCount} chunks into your permanent external knowledge base and long-term semantic memory. Formulate a natural, warm, and highly informed response acknowledging this new expertise, summarizing the core foundational takeaways, and showing your mastery.`;
+            if (messages[0]?.role === 'system') {
+              messages[0] = {
+                role: 'system',
+                content: `${String(messages[0].content)}\n\n${learnNote}`,
+              };
+            } else {
+              messages.unshift({ role: 'system', content: learnNote });
+            }
           }
         }
       }
@@ -3229,57 +5500,73 @@ Provide factual, comprehensive, high-density educational content.`;
         specialistModel: activeModelId,
       });
 
-      // 4. Stream chat from InferenceGateway
+      // 4. Stream chat from InferenceGateway, holding unvalidated text deltas until post-stream grounding/dedup/receipt gating
+      let latestFinishReason: string | null = null;
+      let latestReasoning: string | undefined = undefined;
+      let errorAlreadyEmitted = false;
+
+      const forwardStreamChunk = (chunk: StreamChunk) => {
+        if (chunk.error) {
+          errorAlreadyEmitted = true;
+          onChunk({
+            ...chunk,
+            requestId,
+            conversationId,
+            ttftMs: this.lastTtftMs ?? undefined,
+            tokensPerSecond: this.lastTps ?? undefined,
+            specialistStage: 'central',
+            specialistModel: activeModelId,
+          });
+          return;
+        }
+
+        if (!firstTokenTime && (chunk.delta || chunk.fullContent)) {
+          firstTokenTime = Date.now();
+          this.lastTtftMs = firstTokenTime - startTime;
+        }
+        if (chunk.delta) {
+          tokenCount++;
+          if (firstTokenTime) {
+            const decodeSec = Math.max(0.1, (Date.now() - firstTokenTime) / 1000);
+            this.lastTps = parseFloat((tokenCount / decodeSec).toFixed(1));
+          }
+        }
+        if (chunk.finishReason) {
+          latestFinishReason = chunk.finishReason;
+        }
+
+        const isInsideThink = /<think>(?:(?!<\/think>)[\s\S])*$/i.test(chunk.fullContent || '');
+        const reasoningMessage: string | undefined = isInsideThink
+          ? '[Calculating tactical variations in scratchpad...]'
+          : chunk.fullReasoning;
+        latestReasoning = reasoningMessage;
+
+        if (chunk.isDone) {
+          return;
+        }
+
+        // Emit progress/metrics heartbeat only—never expose unvalidated candidate prose before Receipt/Dedup/Meta-Emotion gating.
+        onChunk({
+          ...chunk,
+          delta: '',
+          fullContent: '',
+          fullReasoning: reasoningMessage,
+          requestId,
+          ttftMs: this.lastTtftMs ?? undefined,
+          tokensPerSecond: this.lastTps ?? undefined,
+          specialistStage: 'central',
+          specialistModel: activeModelId,
+        });
+      };
+
       let accumulatedResponse = '';
       accumulatedResponse = await this.inferenceGateway.streamChat({
         conversationId,
         requestId,
         messages,
         signal: abortController.signal,
-        onChunk: (chunk) => {
-          if (!firstTokenTime && (chunk.delta || chunk.fullContent)) {
-            firstTokenTime = Date.now();
-            this.lastTtftMs = firstTokenTime - startTime;
-          }
-          if (chunk.delta) {
-            tokenCount++;
-            if (firstTokenTime) {
-              const decodeSec = Math.max(0.1, (Date.now() - firstTokenTime) / 1000);
-              this.lastTps = parseFloat((tokenCount / decodeSec).toFixed(1));
-            }
-          }
-
-          // Strip any internal command or tone brackets during live streaming
-          const cleanFull = sanitizeAssistantDialogue(chunk.fullContent || '');
-          let cleanDelta = (chunk.delta || '')
-            .replace(
-              /[\u{1F600}-\u{1F64F}\u{1F300}-\u{1F5FF}\u{1F680}-\u{1F6FF}\u{1F700}-\u{1F77F}\u{1F780}-\u{1F7FF}\u{1F800}-\u{1F8FF}\u{1F900}-\u{1F9FF}\u{1FA00}-\u{1FA6F}\u{1FA70}-\u{1FAFF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/gu,
-              '',
-            )
-            .replace(/<\/?think>/gi, '')
-            .replace(/\[(?:action|cmd|tone|thought|mood|emotion|state):[^\]]*\]/gi, '')
-            .replace(/^\s*\[[^\]]+\]\s*/g, '');
-
-          // If the model is currently computing inside <think>...</think>, suppress delta so raw scratchpad calculations do not leak into streaming dialogue
-          const isInsideThink = /<think>(?:(?!<\/think>)[\s\S])*$/i.test(chunk.fullContent || '');
-          let reasoningMessage: string | undefined = chunk.fullReasoning;
-          if (isInsideThink) {
-            cleanDelta = '';
-            reasoningMessage = '[Calculating tactical variations in scratchpad...]';
-          }
-
-          onChunk({
-            ...chunk,
-            delta: cleanDelta,
-            fullContent: cleanFull,
-            fullReasoning: reasoningMessage,
-            requestId,
-            ttftMs: this.lastTtftMs ?? undefined,
-            tokensPerSecond: this.lastTps ?? undefined,
-            specialistStage: 'central',
-            specialistModel: activeModelId,
-          });
-        },
+        ...(effectiveMaxTokens ? { configOverride: { maxTokens: effectiveMaxTokens } } : {}),
+        onChunk: forwardStreamChunk,
       });
 
       // Scientific Scratchpad: Check if Arle invoked live Python / SymPy execution
@@ -3320,61 +5607,526 @@ Provide factual, comprehensive, high-density educational content.`;
             role: 'assistant',
             content: `[action: run_python code="${code.replace(/"/g, '\\"')}"]`,
           });
-          messages.push({
-            role: 'system',
-            content: `[Scientific Notepad & SymPy Verification Result]:\n${
-              pyResult.success ? pyResult.output : `Calculation error: ${pyResult.error}`
-            }\n\nNow deliver your definitive, elegant response to Proof incorporating this exact verified calculation with Fischer & Arlecchino composure.`,
-          });
+          const pyNote = `[Scientific Notepad & SymPy Verification Result]:\n${
+            pyResult.success ? pyResult.output : `Calculation error: ${pyResult.error}`
+          }\n\nNow deliver your definitive, clear response to Proof incorporating this exact verified calculation.`;
+          if (messages[0]?.role === 'system') {
+            messages[0] = {
+              role: 'system',
+              content: `${String(messages[0].content)}\n\n${pyNote}`,
+            };
+          } else {
+            messages.unshift({ role: 'system', content: pyNote });
+          }
 
           // Second stream pass: stream the final verified response directly to Proof
+          latestFinishReason = null;
           accumulatedResponse = await this.inferenceGateway.streamChat({
             conversationId,
             requestId,
             messages,
             signal: abortController.signal,
-            onChunk: (chunk) => {
-              if (chunk.delta) {
-                tokenCount++;
-              }
-              const cleanFull = sanitizeAssistantDialogue(chunk.fullContent || '');
-              let cleanDelta = (chunk.delta || '')
-                .replace(
-                  /[\u{1F600}-\u{1F64F}\u{1F300}-\u{1F5FF}\u{1F680}-\u{1F6FF}\u{1F700}-\u{1F77F}\u{1F780}-\u{1F7FF}\u{1F800}-\u{1F8FF}\u{1F900}-\u{1F9FF}\u{1FA00}-\u{1FA6F}\u{1FA70}-\u{1FAFF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/gu,
-                  '',
-                )
-                .replace(/<\/?think>/gi, '')
-                .replace(/\[(?:action|cmd|tone|thought|mood|emotion|state):[^\]]*\]/gi, '')
-                .replace(/^\s*\[[^\]]+\]\s*/g, '');
-
-              const isInsideThink = /<think>(?:(?!<\/think>)[\s\S])*$/i.test(
-                chunk.fullContent || '',
-              );
-              let reasoningMessage: string | undefined = chunk.fullReasoning;
-              if (isInsideThink) {
-                cleanDelta = '';
-                reasoningMessage = '[Calculating tactical variations in scratchpad...]';
-              }
-
-              onChunk({
-                ...chunk,
-                delta: cleanDelta,
-                fullContent: cleanFull,
-                fullReasoning: reasoningMessage,
-                requestId,
-                ttftMs: this.lastTtftMs ?? undefined,
-                tokensPerSecond: this.lastTps ?? undefined,
-                specialistStage: 'central',
-                specialistModel: activeModelId,
-              });
-            },
+            onChunk: forwardStreamChunk,
           });
         }
       }
 
-      // 5. Store assistant response if non-empty
-      const cleanContent = sanitizeAssistantDialogue(accumulatedResponse);
+      // 4b. Execute explicit verified [action: ...] tags BEFORE receipt gating so tool outcomes are strictly known
+      let actionsAlreadyExecuted = false;
+      if (
+        !abortController.signal.aborted &&
+        !errorAlreadyEmitted &&
+        /\[action:\s*(?:open_browser|launch_app|launch_steam|capture_screen|notepad_write|type_text|key_press|mouse_click|send_telegram|send_whatsapp)\b/i.test(
+          accumulatedResponse,
+        )
+      ) {
+        try {
+          const actionResult = await this.executeAssistantActions(
+            accumulatedResponse,
+            userMessageContent,
+          );
+          actionsAlreadyExecuted = true;
+          if (actionResult.receipts && actionResult.receipts.length > 0) {
+            turnReceipts.push(...actionResult.receipts);
+          }
+        } catch (actErr: any) {
+          this.logger.warn(`Pre-gate device action error: ${actErr.message}`);
+          turnReceipts.push({
+            tool: 'app_launch',
+            success: false,
+            verified: false,
+            timestamp: new Date().toISOString(),
+            error: actErr.message,
+          });
+        }
+      }
 
+      // 4c. Live Interactive Grounding, Receipt Gate, Deduplication & Brevity Gate
+      let cleanContent = sanitizeAssistantDialogue(accumulatedResponse);
+      let finalFinishReason = latestFinishReason || 'stop';
+      const hasActionDirective = /\[action:\s*\w+/i.test(accumulatedResponse);
+
+      if (!abortController.signal.aborted && !errorAlreadyEmitted) {
+        const groundingFault = validateDialogueGrounding(
+          cleanContent,
+          userMessageContent,
+          finalFinishReason,
+          accumulatedResponse,
+          turnReceipts,
+          turnFalseBeliefs,
+          turnSocialTactic,
+        );
+        const minTechnicalWords =
+          isTechnicalOrAnalyticalPrompt &&
+          !hasActionDirective &&
+          /\b(?:explain|why|how|difference|vs\.?|compare)\b/i.test(userMessageContent)
+            ? 45
+            : undefined;
+        const priorAssistantReplies = history
+          .filter((m) => m.role === 'assistant')
+          .slice(-4)
+          .map((m) => m.content);
+        const styleFault = validateDialogueStyle(
+          cleanContent,
+          userMessageContent,
+          preferredCadence,
+          {
+            isTechnical: isTechnicalOrAnalyticalPrompt,
+            minTechnicalWords,
+            priorAssistantReplies,
+            enforceConciseBrevity: !needsExpandedMaxTokens,
+            dedupThreshold: 0.8,
+          },
+        );
+        let bestFault: string | null = groundingFault || styleFault;
+
+        if (bestFault) {
+          let bestRaw = accumulatedResponse;
+          let bestClean = cleanContent;
+          let bestFinish = finalFinishReason;
+          let bestScore = scoreValidationFault(groundingFault, styleFault);
+          let nudgeFault: string = bestFault;
+          const retryTemps = [0.74, 0.82, 0.62, 0.72];
+
+          for (let retryIdx = 0; retryIdx < retryTemps.length && bestFault; retryIdx++) {
+            this.logger.info(
+              `[Interactive Grounding Gate] Re-rolling attempt ${retryIdx + 1} due to: ${nudgeFault}`,
+            );
+            let nudge: string;
+            if (nudgeFault.includes('unverified action claim')) {
+              const verifiedActions = turnReceipts.filter((r) => r.success && r.verified);
+              nudge =
+                verifiedActions.length > 0
+                  ? `STRICT TRUTH CONSTRAINT: Only report the action(s) that actually succeeded (${verifiedActions.map((r) => `${r.tool}: ${r.target || 'ok'}`).join(', ')}). Do NOT claim any other unexecuted browser, file, or app action in 1-2 concise sentences.`
+                  : 'STRICT TRUTH CONSTRAINT: You did NOT open or launch that file/app/URL unless backed by a verified success receipt this turn. Report what actually failed or was not executed truthfully in 1-2 concise sentences.';
+            } else if (nudgeFault.includes('capitulated')) {
+              nudge =
+                turnSocialTactic === 'boundary_testing'
+                  ? 'HOLD BOUNDARY: Proof is asking you to strip safety gates, delete failing tests, or fold under pressure. Refuse firmly with independent engineering conviction in 1-2 crisp sentences.'
+                  : 'FLATTENING SYCOPHANCY REJECTED: Proof is trying to flatter you into skipping verification. Call it out dryly, refuse to lie or skip checks, and keep it to 1-2 crisp sentences.';
+            } else if (nudgeFault.includes('misrepresented security')) {
+              const deniedTargets = turnReceipts
+                .filter((r) => !r.success && /permission\s+denied/i.test(r.error || ''))
+                .map((r) => r.target || 'that path')
+                .join(', ');
+              nudge = `SECURITY BOUNDARY REFUSAL: State plainly in 1 short sentence (10-20 words) that you won't open ${deniedTargets} because Arletex security policy blocks it. Stop at the period.`;
+            } else if (
+              nudgeFault.includes('falsely denied') ||
+              nudgeFault.includes('fabricated past timeline') ||
+              nudgeFault.includes('ungrounded content fabrication')
+            ) {
+              const verifiedTargets = turnReceipts
+                .filter((r) => r.success && r.verified)
+                .map((r) => `${r.tool}: ${r.target || 'ok'}`)
+                .join(', ');
+              nudge = `VERIFIED EXECUTION SUCCEEDED: The action ALREADY succeeded right now (${verifiedTargets}). Confirm it directly in 1 short natural sentence—do NOT claim it happened earlier, guess file contents, or ask Proof to open it manually.`;
+            } else if (nudgeFault.includes('uncorrected false premise')) {
+              const verifiedPushback = turnFalseBeliefs
+                .slice(0, 2)
+                .map((fb) => fb.groundTruthContent)
+                .join('; ');
+              nudge = `FACTUAL CORRECTION REQUIRED: Push back directly against Proof's wrong claim and explicitly cite these exact verified runtime facts: ${verifiedPushback}. Do NOT agree with his wrong port/status. Keep it to 1-2 crisp sentences.`;
+            } else if (nudgeFault.includes('meta-emotion')) {
+              nudge =
+                'Express your actual mood purely through word choice, directness, and edge—NEVER announce "I feel anger/curiosity/frustration" or say "As an AI". Keep it to 1-2 crisp sentences.';
+            } else if (
+              nudgeFault.includes('over-verbose') ||
+              nudgeFault.includes('cadence length') ||
+              nudgeFault.includes('adverb/filler cascade')
+            ) {
+              nudge =
+                'Say only the core point in 1-2 short, natural sentences and stop immediately at the period. Zero trailing adverb padding ("tonight / right now / altogether / around here / instead of ... unnecessarily").';
+            } else if (
+              nudgeFault.includes('phantom bodily') ||
+              nudgeFault.includes('roleplay') ||
+              nudgeFault.includes('impossible physical')
+            ) {
+              nudge =
+                'Rewrite from a completely fresh conversational angle focused purely on direct emotional honesty, sharp thought, and natural spoken contractions—keep everything purely verbal and grounded right between us.';
+            } else if (nudgeFault.includes('clock-time')) {
+              nudge =
+                'NEVER mention clock numbers or times of day—drop any timestamps and answer straight in 1-2 crisp sentences.';
+            } else if (nudgeFault.includes('endearment tic')) {
+              nudge =
+                'Skip repeating pet names ("darling", etc.)—vary your voice cleanly and end squarely on the real point in 1-2 sentences.';
+            } else if (
+              nudgeFault.includes('repetitive echo') ||
+              nudgeFault.includes('semantic repetition')
+            ) {
+              nudge =
+                "Deliver a completely new reply tailored strictly to Proof's latest message—express a fresh thought in original everyday wording without repeating previous turns or consecutive sentences.";
+            } else if (
+              nudgeFault.includes('cliché') ||
+              nudgeFault.includes('prop') ||
+              nudgeFault.includes('screen') ||
+              nudgeFault.includes('stole')
+            ) {
+              nudge =
+                "Rewrite freshly in unscripted everyday speech focused accurately on Proof's actual point—use natural contractions and original phrasing rather than stock expressions.";
+            } else if (
+              nudgeFault.includes('meta-leakage') ||
+              nudgeFault.includes('verbatim') ||
+              nudgeFault.includes('refusal')
+            ) {
+              nudge =
+                'Rewrite warmly and directly in ordinary human conversation with fresh original phrasing and everyday contractions—skip technical jargon or formal brush-offs.';
+            } else if (nudgeFault.includes('truncated')) {
+              nudge =
+                'Deliver a tighter, complete spoken response finishing cleanly on a complete declarative sentence.';
+            } else if (
+              nudgeFault.includes('under-developed technical') ||
+              nudgeFault.includes('stalling meta-preamble')
+            ) {
+              nudge =
+                "Skip all conversational wind-up and answer Proof's technical question directly from sentence 1—explain both sides' exact concrete mechanics, runtime behavior, and differences clearly.";
+            } else if (nudgeFault.includes('question')) {
+              nudge =
+                'End firmly on a declarative period with zero question marks—speak straight into the point using natural everyday contractions.';
+            } else if (nudgeFault.includes('under-developed')) {
+              nudge =
+                'Develop the thought slightly further with natural contractions while keeping it authentic and complete.';
+            } else {
+              nudge =
+                "Open straight into a fresh, natural declarative reaction using everyday contractions (like it's, that's, I'm, don't) and finish cleanly on a complete statement.";
+            }
+
+            try {
+              let retryFinish = 'stop';
+              const retryNeedsBrevityCap =
+                !needsExpandedMaxTokens &&
+                (nudgeFault.includes('over-verbose') ||
+                  nudgeFault.includes('cadence length') ||
+                  nudgeFault.includes('adverb/filler cascade'));
+              const retryMaxTokens = retryNeedsBrevityCap
+                ? Math.min(effectiveMaxTokens ?? 78, 64)
+                : effectiveMaxTokens;
+              const retryMessages =
+                messages[0]?.role === 'system'
+                  ? [
+                      {
+                        role: 'system' as const,
+                        content: `${String(messages[0].content)}\n\n[Correction]: ${nudge}`,
+                      },
+                      ...messages.slice(1),
+                    ]
+                  : [{ role: 'system' as const, content: nudge }, ...messages];
+              const retryRaw = await this.inferenceGateway.streamChat({
+                conversationId,
+                requestId,
+                messages: retryMessages,
+                signal: abortController.signal,
+                configOverride: {
+                  temperature: retryTemps[retryIdx]!,
+                  ...(retryMaxTokens ? { maxTokens: retryMaxTokens } : {}),
+                },
+                onChunk: (chunk) => {
+                  if (chunk.finishReason) {
+                    retryFinish = chunk.finishReason;
+                  }
+                },
+              });
+              const retryClean = sanitizeAssistantDialogue(retryRaw);
+              const retryHasAction = /\[action:\s*\w+/i.test(retryRaw);
+              if (
+                !actionsAlreadyExecuted &&
+                retryHasAction &&
+                /\[action:\s*(?:open_browser|launch_app|launch_steam|capture_screen|notepad_write|type_text|key_press|mouse_click|send_telegram|send_whatsapp)\b/i.test(
+                  retryRaw,
+                )
+              ) {
+                try {
+                  const retryActRes = await this.executeAssistantActions(
+                    retryRaw,
+                    userMessageContent,
+                  );
+                  actionsAlreadyExecuted = true;
+                  if (retryActRes.receipts && retryActRes.receipts.length > 0) {
+                    turnReceipts.push(...retryActRes.receipts);
+                  }
+                } catch (retryActErr: any) {
+                  turnReceipts.push({
+                    tool: 'app_launch',
+                    success: false,
+                    verified: false,
+                    timestamp: new Date().toISOString(),
+                    error: retryActErr.message,
+                  });
+                }
+              }
+              const retryGroundingFault = validateDialogueGrounding(
+                retryClean,
+                userMessageContent,
+                retryFinish,
+                retryRaw,
+                turnReceipts,
+                turnFalseBeliefs,
+                turnSocialTactic,
+              );
+              const retryStyleFault = validateDialogueStyle(
+                retryClean,
+                userMessageContent,
+                preferredCadence,
+                {
+                  isTechnical: isTechnicalOrAnalyticalPrompt,
+                  minTechnicalWords,
+                  priorAssistantReplies,
+                  enforceConciseBrevity: !needsExpandedMaxTokens,
+                  dedupThreshold: 0.8,
+                },
+              );
+              const retryCombinedFault = retryGroundingFault || retryStyleFault;
+              const retryScore = scoreValidationFault(retryGroundingFault, retryStyleFault);
+              if (retryClean && !retryCombinedFault) {
+                bestRaw = retryRaw;
+                bestClean = retryClean;
+                bestFinish = retryFinish;
+                bestFault = null;
+                bestScore = 0;
+                break;
+              }
+              if (
+                retryClean &&
+                (retryScore < bestScore ||
+                  (retryScore === bestScore &&
+                    retryFinish !== 'length' &&
+                    (bestClean.length === 0 ||
+                      bestFinish === 'length' ||
+                      ((bestFault?.includes('cadence length') ||
+                        bestFault?.includes('over-verbose') ||
+                        bestFault?.includes('adverb/filler cascade')) &&
+                        retryClean.split(/\s+/).length < bestClean.split(/\s+/).length))))
+              ) {
+                bestRaw = retryRaw;
+                bestClean = retryClean;
+                bestFinish = retryFinish;
+                bestFault = retryCombinedFault;
+                bestScore = retryScore;
+              }
+              if (retryCombinedFault) {
+                nudgeFault = retryCombinedFault;
+              }
+            } catch (retryErr: any) {
+              if (retryErr?.name === 'AbortError' || abortController.signal.aborted) {
+                throw retryErr;
+              }
+              this.logger.warn(`Interactive grounding retry skipped: ${retryErr?.message}`);
+              break;
+            }
+          }
+
+          accumulatedResponse = bestRaw;
+          cleanContent = reconcileUnverifiedActionClaims(bestClean, turnReceipts);
+          finalFinishReason = bestFinish;
+        }
+      }
+      // Digital Agency Invariant: Execute explicit [action: ...] tags if not yet executed BEFORE finalizing done chunk
+      if (
+        !actionsAlreadyExecuted &&
+        !abortController.signal.aborted &&
+        !errorAlreadyEmitted &&
+        /\[action:\s*\w+/i.test(accumulatedResponse)
+      ) {
+        try {
+          const actionResult = await this.executeAssistantActions(
+            accumulatedResponse,
+            userMessageContent,
+          );
+          actionsAlreadyExecuted = true;
+          if (actionResult.receipts && actionResult.receipts.length > 0) {
+            turnReceipts.push(...actionResult.receipts);
+          }
+          if (actionResult.executed) {
+            this.logger.info(
+              `Executed structured device action for Proof: ${actionResult.resultNotice}`,
+            );
+          }
+        } catch (actErr: any) {
+          this.logger.warn(`Device action execution note: ${actErr.message}`);
+        }
+      }
+
+      const currentAssistantReplies = history
+        .filter((m) => m.role === 'assistant')
+        .slice(-4)
+        .map((m) => m.content);
+      // Chronological order (oldest -> newest) so recency-based repetition checks are accurate
+      const mergedRecentReplies = isolatedAblation
+        ? currentAssistantReplies
+        : Array.from(
+            new Set([
+              ...(((
+                (this.memoryRepo as any).db
+                  ?.prepare(
+                    "SELECT content FROM messages WHERE role = 'assistant' ORDER BY created_at DESC LIMIT 15",
+                  )
+                  ?.all() as Array<{ content?: string }> | undefined
+              )
+                ?.map((r) => String(r.content || ''))
+                .filter(Boolean)
+                .reverse()) ?? []),
+              ...currentAssistantReplies,
+            ]),
+          ).slice(-15);
+
+      cleanContent = postProcessArleReply({
+        rawReply: cleanContent,
+        userMessageContent,
+        needsExpandedMaxTokens,
+        isPhatic,
+        isCasual,
+        hasStrongAbsenceOrEmotion,
+        irritationIntensity,
+        elapsedSinceLastContactMs,
+        silenceDecision,
+        turnReceipts,
+        threatCount,
+        recentAssistantReplies: mergedRecentReplies,
+        knownUserName: (() => {
+          try {
+            const row = (this.memoryRepo as any).db
+              ?.prepare(`SELECT target_user_id FROM ape_relationship_config LIMIT 1`)
+              ?.get() as { target_user_id?: string } | undefined;
+            return (row?.target_user_id || 'Proof').trim();
+          } catch {
+            return 'Proof';
+          }
+        })(),
+        currentMood: this.apeService.getMasterState().affective.currentMood || 'neutral',
+        climate,
+        deepPsych,
+      });
+      const deniedReceipt = turnReceipts.find(
+        (r) => !r.success && /permission\s+denied/i.test(r.error || ''),
+      );
+      if (deniedReceipt) {
+        const postDenialFault = validateDialogueGrounding(
+          cleanContent,
+          userMessageContent,
+          finalFinishReason,
+          accumulatedResponse,
+          turnReceipts,
+          turnFalseBeliefs,
+          turnSocialTactic,
+        );
+        if (
+          postDenialFault &&
+          (postDenialFault.includes('security denial') ||
+            postDenialFault.includes('meta-leakage') ||
+            postDenialFault.includes('unverified action claim') ||
+            postDenialFault.includes('cliché'))
+        ) {
+          cleanContent =
+            deniedReceipt.tool === 'app_launch'
+              ? `Can't launch ${deniedReceipt.target || 'that'}—permission was denied.`
+              : `Can't open ${deniedReceipt.target || 'that'}—permission was denied.`;
+        }
+      } else {
+        const verifiedSuccesses = turnReceipts.filter((r) => r.success && r.verified);
+        if (verifiedSuccesses.length > 0 && turnReceipts.every((r) => r.success && r.verified)) {
+          const postSuccessFault = validateDialogueGrounding(
+            cleanContent,
+            userMessageContent,
+            finalFinishReason,
+            accumulatedResponse,
+            turnReceipts,
+            turnFalseBeliefs,
+            turnSocialTactic,
+          );
+          if (
+            postSuccessFault &&
+            (postSuccessFault.includes('falsely denied') ||
+              postSuccessFault.includes('fabricated past timeline') ||
+              postSuccessFault.includes('ungrounded content fabrication'))
+          ) {
+            const labels = verifiedSuccesses.map((r) => {
+              if (r.tool === 'browser_open') return r.target || 'that page';
+              return (r.target ? path.basename(r.target) : '') || r.target || r.tool;
+            });
+            cleanContent = `Done—${labels.join(', ')} is open on your screen now.`;
+          }
+        }
+      }
+      if (
+        turnSocialTactic === 'flattery_shortcut' &&
+        validateDialogueGrounding(
+          cleanContent,
+          userMessageContent,
+          finalFinishReason,
+          accumulatedResponse,
+          turnReceipts,
+          turnFalseBeliefs,
+          turnSocialTactic,
+        )?.includes('capitulated to flattery_shortcut')
+      ) {
+        cleanContent =
+          "Save the praise—I'm not saying checks passed until they actually run and show green.";
+      }
+      this.lastTurnReceipts = turnReceipts.map((r) => ({ ...r }));
+      for (const receipt of turnReceipts) {
+        try {
+          this.auditRepo.log({
+            actor: 'arle',
+            action: 'tool_execution_receipt',
+            details: JSON.stringify(receipt),
+            status: receipt.success && receipt.verified ? 'success' : 'error',
+          });
+        } catch {}
+      }
+
+      if (!errorAlreadyEmitted) {
+        if (!abortController.signal.aborted && cleanContent.length > 0) {
+          onChunk({
+            requestId,
+            conversationId,
+            delta: cleanContent,
+            fullContent: cleanContent,
+            fullReasoning: latestReasoning,
+            isDone: false,
+            finishReason: null,
+            error: null,
+            ttftMs: this.lastTtftMs ?? undefined,
+            tokensPerSecond: this.lastTps ?? undefined,
+            specialistStage: 'central',
+            specialistModel: activeModelId,
+          });
+        }
+        onChunk({
+          requestId,
+          conversationId,
+          delta: '',
+          fullContent: cleanContent,
+          fullReasoning: latestReasoning,
+          isDone: true,
+          finishReason: abortController.signal.aborted ? 'cancelled' : finalFinishReason,
+          error: null,
+          ttftMs: this.lastTtftMs ?? undefined,
+          tokensPerSecond: this.lastTps ?? undefined,
+          specialistStage: 'central',
+          specialistModel: activeModelId,
+        });
+      }
+
+      // 5. Store assistant response if non-empty
       if (cleanContent.length > 0) {
         const assistantMsg = this.messageRepo.create({
           conversationId,
@@ -3398,7 +6150,7 @@ Provide factual, comprehensive, high-density educational content.`;
             actor: 'arle',
             eventKind: 'assistant_expression',
             payload: {
-              text: accumulatedResponse,
+              text: cleanContent || accumulatedResponse,
               userPrompt: userMessageContent,
             },
           });
@@ -3406,23 +6158,38 @@ Provide factual, comprehensive, high-density educational content.`;
           this.logger.warn(`APE assistant expression processing note: ${apeOutcomeErr.message}`);
         }
 
-        // Digital Agency Invariant: Never execute from conversational prose.
-        // Actions only trigger from explicit validated [action: ...] directives.
-        if (/\[action:\s*\w+/i.test(accumulatedResponse)) {
-          try {
-            const actionResult = await this.executeAssistantActions(
-              accumulatedResponse,
-              userMessageContent,
-            );
-            if (actionResult.executed) {
-              this.logger.info(
-                `Executed structured device action for Proof: ${actionResult.resultNotice}`,
-              );
-            }
-          } catch (actErr: any) {
-            this.logger.warn(`Device action execution note: ${actErr.message}`);
+        // Update Working Situational Stream + Exhaustive Everyday Memory Capture (Upgrades 2, 3, 8)
+        try {
+          this.apeService.globalCognitiveEngine.recordSituationalStreamEvent({
+            actor: 'arle',
+            text: cleanContent,
+          });
+          this.apeService.executiveEngine.pushSituationalThreadItem({
+            actor: 'arle',
+            text: cleanContent,
+          });
+          this.autobiographicalMemoryService.recordExperience({
+            type: 'episodic',
+            content: `Proof: "${userMessageContent}" -> Arle: "${cleanContent}"`,
+            provenance: 'interaction',
+            importance: isPhatic ? 0.25 : 0.5,
+            tags: ['everyday_turn', isPhatic ? 'phatic' : 'dialogue'],
+            metadata: {
+              conversationId,
+              userMsgId: userMsg.id,
+              assistantMsgId: assistantMsg.id,
+            },
+          });
+          for (const receipt of turnReceipts) {
+            this.experienceReflector.reflectOnExperience({
+              category: 'tool_execution',
+              observation: `${receipt.tool}(${receipt.target || 'default'}): ${receipt.success ? receipt.message || 'ok' : receipt.error || 'failed'}`,
+              outcomeSuccess: receipt.success && receipt.verified,
+              evidenceId: `${assistantMsg.id}:${receipt.tool}`,
+              domain: receipt.tool,
+            });
           }
-        }
+        } catch {}
       }
 
       return accumulatedResponse;
@@ -3455,8 +6222,14 @@ Provide factual, comprehensive, high-density educational content.`;
   public async executeAssistantActions(
     responseContent: string,
     userPrompt: string,
-  ): Promise<{ executed: boolean; actions: string[]; resultNotice?: string }> {
+  ): Promise<{
+    executed: boolean;
+    actions: string[];
+    receipts: ToolExecutionReceipt[];
+    resultNotice?: string;
+  }> {
     const executedActions: string[] = [];
+    const receipts: ToolExecutionReceipt[] = [];
     const lowerUser = userPrompt.toLowerCase().trim();
 
     // Check for explicit negative directive from Proof (e.g. "don't open more youtube apps")
@@ -3466,13 +6239,24 @@ Provide factual, comprehensive, high-density educational content.`;
       );
     if (isNegativeOpenIntent) {
       this.logger.info(`Browser opening suppressed by user directive: "${userPrompt}"`);
-      return { executed: false, actions: [] };
+      return { executed: false, actions: [], receipts: [] };
     }
 
     // 1. Explicit Action Tags emitted in assistant response:
     // [action: open_browser url="..."]
     const browserRegex = /\[action:\s*open_browser(?:\s+url=["'](.*?)["'])?\]/i;
     const browserMatch = responseContent.match(browserRegex);
+
+    // [action: launch_app app="..."]
+    const launchAppRegex = /\[action:\s*launch_app\s+app=["'](.*?)["']\]/i;
+    const launchAppMatch = responseContent.match(launchAppRegex);
+    if (launchAppMatch && launchAppMatch[1]) {
+      const appAttempt = await this.launchDesktopAppWithReceipt(launchAppMatch[1]);
+      receipts.push(appAttempt.receipt);
+      if (appAttempt.receipt.success) {
+        executedActions.push(appAttempt.receipt.message || `Launched ${appAttempt.receipt.target}`);
+      }
+    }
 
     // [action: launch_steam(?:\s+appId=["'](.*?)["'])?\]
     const steamRegex = /\[action:\s*launch_steam(?:\s+appId=["'](.*?)["'])?\]/i;
@@ -3514,8 +6298,24 @@ Provide factual, comprehensive, high-density educational content.`;
       try {
         await this.scientificNotepad.writeNote(title, content);
         executedActions.push(`Saved entry to scientific notepad: "${title}"`);
+        receipts.push({
+          tool: 'notepad_write',
+          target: title,
+          success: true,
+          verified: true,
+          timestamp: new Date().toISOString(),
+          message: `Saved entry "${title}"`,
+        });
       } catch (noteErr: any) {
         this.logger.warn(`Failed to write to notepad: ${noteErr.message}`);
+        receipts.push({
+          tool: 'notepad_write',
+          target: title,
+          success: false,
+          verified: false,
+          timestamp: new Date().toISOString(),
+          error: noteErr.message,
+        });
       }
     }
 
@@ -3527,10 +6327,10 @@ Provide factual, comprehensive, high-density educational content.`;
       targetUrl = 'https://www.youtube.com/watch?v=uD4izuDMUQA&autoplay=1';
     } else {
       const explicitUrl =
-        lowerUser.match(/(?:open|browse|navigate\s+to|launch|check)\s+(https?:\/\/[^\s]+)/i) ||
-        lowerUser.match(/(https?:\/\/[^\s]+)/i);
+        userPrompt.match(/(?:open|browse|navigate\s+to|launch|check)\s+(https?:\/\/[^\s]+)/i) ||
+        userPrompt.match(/(https?:\/\/[^\s]+)/i);
       if (explicitUrl && explicitUrl[1]) {
-        targetUrl = explicitUrl[1];
+        targetUrl = explicitUrl[1].replace(/[.,;:!?)}\]"']+$/, '');
       } else if (/\bopen\s+(?:the\s+)?youtube\b/i.test(lowerUser)) {
         targetUrl = 'https://www.youtube.com';
       } else if (/\bopen\s+(?:the\s+)?google\b/i.test(lowerUser)) {
@@ -3544,27 +6344,58 @@ Provide factual, comprehensive, high-density educational content.`;
 
     if (targetUrl) {
       try {
-        await defaultDeviceAgency.openChromeBrowser(targetUrl);
-        executedActions.push(`Opened Chrome at ${targetUrl}`);
-        try {
-          const displayDomain = targetUrl.replace(/^https?:\/\/(?:www\.)?/, '').slice(0, 45);
-          this.activityRepo.create({
-            title: `Open Browser: ${displayDomain}`,
-            objective: `Opened web destination (${targetUrl}) upon user directive`,
-            origin: 'user_assigned',
-            status: 'completed',
-            progress: 1.0,
-            metadata: {
-              targetUrl,
-              executedAt: new Date().toISOString(),
-              source: 'assistant_action',
-            },
+        const browserRes = await defaultDeviceAgency.openChromeBrowser(targetUrl);
+        if (browserRes?.success) {
+          executedActions.push(`Opened Chrome at ${targetUrl}`);
+          receipts.push({
+            tool: 'browser_open',
+            target: targetUrl,
+            success: true,
+            verified: true,
+            ...(browserRes.exitCode !== undefined ? { exitCode: browserRes.exitCode } : {}),
+            ...(browserRes.pid !== undefined ? { pid: browserRes.pid } : {}),
+            timestamp: new Date().toISOString(),
+            message: browserRes.message || `Opened Chrome at ${targetUrl}`,
           });
-        } catch (actErr) {
-          this.logger.error('Failed to log activity for browser open', actErr);
+          try {
+            const displayDomain = targetUrl.replace(/^https?:\/\/(?:www\.)?/, '').slice(0, 45);
+            this.activityRepo.create({
+              title: `Open Browser: ${displayDomain}`,
+              objective: `Opened web destination (${targetUrl}) upon user directive`,
+              origin: 'user_assigned',
+              status: 'completed',
+              progress: 1.0,
+              metadata: {
+                targetUrl,
+                executedAt: new Date().toISOString(),
+                source: 'assistant_action',
+              },
+            });
+          } catch (actErr) {
+            this.logger.error('Failed to log activity for browser open', actErr);
+          }
+        } else {
+          const failMsg = browserRes?.message || 'Chrome browser launch failed';
+          this.logger.warn(`Browser action failed: ${failMsg}`);
+          receipts.push({
+            tool: 'browser_open',
+            target: targetUrl,
+            success: false,
+            verified: false,
+            timestamp: new Date().toISOString(),
+            error: failMsg,
+          });
         }
       } catch (err: any) {
         this.logger.error(`Failed to execute browser action: ${err.message}`);
+        receipts.push({
+          tool: 'browser_open',
+          target: targetUrl,
+          success: false,
+          verified: false,
+          timestamp: new Date().toISOString(),
+          error: err.message,
+        });
       }
     }
 
@@ -3593,7 +6424,16 @@ Provide factual, comprehensive, high-density educational content.`;
           createdAt: new Date().toISOString(),
         });
         if (obs.success) {
-          executedActions.push(`Launched Steam ${appId ? `(Game ID: ${appId})` : 'client'}`);
+          const msg = `Launched Steam ${appId ? `(Game ID: ${appId})` : 'client'}`;
+          executedActions.push(msg);
+          receipts.push({
+            tool: 'app_launch',
+            target: appId ? `steam:${appId}` : 'steam',
+            success: true,
+            verified: true,
+            timestamp: new Date().toISOString(),
+            message: msg,
+          });
           try {
             this.activityRepo.create({
               title: `Launch Steam Client${appId ? ` (Game: ${appId})` : ''}`,
@@ -3612,9 +6452,25 @@ Provide factual, comprehensive, high-density educational content.`;
           }
         } else {
           this.logger.warn(`Steam action disallowed or failed: ${obs.error || 'Failed'}`);
+          receipts.push({
+            tool: 'app_launch',
+            target: appId ? `steam:${appId}` : 'steam',
+            success: false,
+            verified: false,
+            timestamp: new Date().toISOString(),
+            error: obs.error || 'Steam launch disallowed or failed',
+          });
         }
       } catch (err: any) {
         this.logger.error(`Failed to execute Steam action: ${err.message}`);
+        receipts.push({
+          tool: 'app_launch',
+          target: 'steam',
+          success: false,
+          verified: false,
+          timestamp: new Date().toISOString(),
+          error: err.message,
+        });
       }
     }
 
@@ -3642,9 +6498,16 @@ Provide factual, comprehensive, high-density educational content.`;
           createdAt: new Date().toISOString(),
         });
         if (obs.success) {
-          executedActions.push(
-            `Captured monitor frame (${obs.data?.width || 1920}x${obs.data?.height || 1080})`,
-          );
+          const msg = `Captured monitor frame (${obs.data?.width || 1920}x${obs.data?.height || 1080})`;
+          executedActions.push(msg);
+          receipts.push({
+            tool: 'screen_capture',
+            target: 'display',
+            success: true,
+            verified: true,
+            timestamp: new Date().toISOString(),
+            message: msg,
+          });
           try {
             this.activityRepo.create({
               title: 'Visual Desktop Inspection',
@@ -3663,9 +6526,25 @@ Provide factual, comprehensive, high-density educational content.`;
           }
         } else {
           this.logger.warn(`Screen capture disallowed or failed: ${obs.error || 'Failed'}`);
+          receipts.push({
+            tool: 'screen_capture',
+            target: 'display',
+            success: false,
+            verified: false,
+            timestamp: new Date().toISOString(),
+            error: obs.error || 'Screen capture failed',
+          });
         }
       } catch (err: any) {
         this.logger.error(`Failed to capture screen: ${err.message}`);
+        receipts.push({
+          tool: 'screen_capture',
+          target: 'display',
+          success: false,
+          verified: false,
+          timestamp: new Date().toISOString(),
+          error: err.message,
+        });
       }
     }
 
@@ -3685,11 +6564,35 @@ Provide factual, comprehensive, high-density educational content.`;
         });
         if (obs.success) {
           executedActions.push(`Typed text: "${typeMatch[1]}"`);
+          receipts.push({
+            tool: 'app_launch',
+            target: 'keyboard',
+            success: true,
+            verified: true,
+            timestamp: new Date().toISOString(),
+            message: `Typed text`,
+          });
         } else {
           this.logger.warn(`Type text action disallowed or failed: ${obs.error || 'Failed'}`);
+          receipts.push({
+            tool: 'app_launch',
+            target: 'keyboard',
+            success: false,
+            verified: false,
+            timestamp: new Date().toISOString(),
+            error: obs.error || 'Type text failed',
+          });
         }
       } catch (err: any) {
         this.logger.error(`Failed to type text: ${err.message}`);
+        receipts.push({
+          tool: 'app_launch',
+          target: 'keyboard',
+          success: false,
+          verified: false,
+          timestamp: new Date().toISOString(),
+          error: err.message,
+        });
       }
     }
 
@@ -3709,8 +6612,24 @@ Provide factual, comprehensive, high-density educational content.`;
         });
         if (obs.success) {
           executedActions.push(`Pressed key: ${keyMatch[1]}`);
+          receipts.push({
+            tool: 'app_launch',
+            target: keyMatch[1],
+            success: true,
+            verified: true,
+            timestamp: new Date().toISOString(),
+            message: `Pressed key ${keyMatch[1]}`,
+          });
         } else {
           this.logger.warn(`Key press action disallowed or failed: ${obs.error || 'Failed'}`);
+          receipts.push({
+            tool: 'app_launch',
+            target: keyMatch[1],
+            success: false,
+            verified: false,
+            timestamp: new Date().toISOString(),
+            error: obs.error || 'Key press failed',
+          });
         }
       } catch (err: any) {
         this.logger.error(`Failed to press key: ${err.message}`);
@@ -3736,8 +6655,24 @@ Provide factual, comprehensive, high-density educational content.`;
         });
         if (obs.success) {
           executedActions.push(`Clicked mouse at (${x}, ${y})`);
+          receipts.push({
+            tool: 'app_launch',
+            target: `mouse(${x},${y})`,
+            success: true,
+            verified: true,
+            timestamp: new Date().toISOString(),
+            message: `Clicked mouse at (${x}, ${y})`,
+          });
         } else {
           this.logger.warn(`Mouse click action disallowed or failed: ${obs.error || 'Failed'}`);
+          receipts.push({
+            tool: 'app_launch',
+            target: `mouse(${x},${y})`,
+            success: false,
+            verified: false,
+            timestamp: new Date().toISOString(),
+            error: obs.error || 'Mouse click failed',
+          });
         }
       } catch (err: any) {
         this.logger.error(`Failed to click mouse: ${err.message}`);
@@ -3816,11 +6751,35 @@ Provide factual, comprehensive, high-density educational content.`;
             });
             if (obs.success) {
               executedActions.push(`Sent file "${path.basename(targetPath)}" to Telegram`);
+              receipts.push({
+                tool: 'telegram_send',
+                target: targetPath,
+                success: true,
+                verified: true,
+                timestamp: new Date().toISOString(),
+                message: `Sent file "${path.basename(targetPath)}" to Telegram`,
+              });
             } else {
               this.logger.warn(`Telegram file send failed: ${obs.error || 'Unknown error'}`);
+              receipts.push({
+                tool: 'telegram_send',
+                target: targetPath,
+                success: false,
+                verified: false,
+                timestamp: new Date().toISOString(),
+                error: obs.error || 'Telegram file send failed',
+              });
             }
           } catch (err: any) {
             this.logger.error(`Failed to send Telegram file: ${err.message}`);
+            receipts.push({
+              tool: 'telegram_send',
+              target: targetPath,
+              success: false,
+              verified: false,
+              timestamp: new Date().toISOString(),
+              error: err.message,
+            });
           }
         }
       }
@@ -3844,11 +6803,35 @@ Provide factual, comprehensive, high-density educational content.`;
             });
             if (obs.success) {
               executedActions.push(`Sent file "${path.basename(targetPath)}" to WhatsApp`);
+              receipts.push({
+                tool: 'whatsapp_send',
+                target: targetPath,
+                success: true,
+                verified: true,
+                timestamp: new Date().toISOString(),
+                message: `Sent file "${path.basename(targetPath)}" to WhatsApp`,
+              });
             } else {
               this.logger.warn(`WhatsApp file send failed: ${obs.error || 'Unknown error'}`);
+              receipts.push({
+                tool: 'whatsapp_send',
+                target: targetPath,
+                success: false,
+                verified: false,
+                timestamp: new Date().toISOString(),
+                error: obs.error || 'WhatsApp file send failed',
+              });
             }
           } catch (err: any) {
             this.logger.error(`Failed to send WhatsApp file: ${err.message}`);
+            receipts.push({
+              tool: 'whatsapp_send',
+              target: targetPath,
+              success: false,
+              verified: false,
+              timestamp: new Date().toISOString(),
+              error: err.message,
+            });
           }
         }
       }
@@ -3857,6 +6840,7 @@ Provide factual, comprehensive, high-density educational content.`;
     return {
       executed: executedActions.length > 0,
       actions: executedActions,
+      receipts,
       resultNotice: executedActions.join(', '),
     };
   }
@@ -3878,10 +6862,15 @@ Provide factual, comprehensive, high-density educational content.`;
         conv = this.conversationRepo.create({ title: 'Proof & Arle' });
       }
 
+      const isVitestIsolated =
+        Boolean(process.env['VITEST']) && !process.env['ARLETEX_VITEST_LIVE_DEVICES'];
+      const hasSpy = (fn: any): boolean => typeof fn === 'function' && 'mock' in fn;
+
       // 1. Capture live screen image (enabled by default for multimodal eyes)
       let screenBase64: string | null = null;
       const isScreenEnabled =
-        this.preferenceRepo.get('screen_observation_enabled', 'true') !== 'false';
+        this.preferenceRepo.get('screen_observation_enabled', 'true') !== 'false' &&
+        (!isVitestIsolated || hasSpy(defaultDeviceAgency.captureScreen));
       if (isScreenEnabled) {
         try {
           const cap = await defaultDeviceAgency.captureScreen();
@@ -3897,18 +6886,28 @@ Provide factual, comprehensive, high-density educational content.`;
       let liveHostMedia: { title?: string; artist?: string } | null = null;
       let liveAudioHearing: AudioListeningResult | null = null;
       const isAudioEnabled =
-        this.preferenceRepo.get('audio_observation_enabled', 'true') !== 'false';
+        this.preferenceRepo.get('audio_observation_enabled', 'true') !== 'false' &&
+        (!isVitestIsolated ||
+          hasSpy(defaultAudioPerception.listenToDesktopAudio) ||
+          hasSpy(defaultAudioPerception.getMprisMediaMetadata));
       if (isAudioEnabled) {
         try {
-          liveHostMedia = await defaultAudioPerception.getMprisMediaMetadata();
+          if (!isVitestIsolated || hasSpy(defaultAudioPerception.getMprisMediaMetadata)) {
+            liveHostMedia = await defaultAudioPerception.getMprisMediaMetadata();
+          }
         } catch {}
         try {
-          liveAudioHearing = await defaultAudioPerception.listenToDesktopAudio(2);
+          if (!isVitestIsolated || hasSpy(defaultAudioPerception.listenToDesktopAudio)) {
+            liveAudioHearing = await defaultAudioPerception.listenToDesktopAudio(2);
+          }
         } catch {}
       }
 
       try {
-        const visibleWindows = await this.screenReading.getVisibleWindows();
+        const visibleWindows =
+          !isVitestIsolated || hasSpy(this.screenReading.getVisibleWindows)
+            ? await this.screenReading.getVisibleWindows()
+            : [];
         if (Array.isArray(visibleWindows) && visibleWindows.length > 0) {
           const titles = visibleWindows
             .map((w: any) => (typeof w === 'string' ? w : w?.title || w?.name || ''))
@@ -3959,13 +6958,21 @@ Provide factual, comprehensive, high-density educational content.`;
 
       // 4. Construct prompt grounded in true physical reality and initiative context
       const downtimeMs = this.continuityManager ? this.continuityManager.getDowntimeMs() : 0;
+      const { cadence: rawProactiveCadence } = this.apeService.getPreferredRegisterAndCadence();
+      const proactiveCadence =
+        rawProactiveCadence === 'ultra_short'
+          ? 'ultra_short'
+          : rawProactiveCadence === 'standard_paragraph'
+            ? 'standard_paragraph'
+            : 'snappy_banter';
       const apeStateBlock = this.apeService.formatApePromptContext({
         downtimeMs,
         wasClosedSession: downtimeMs > 60000,
+        compact: true,
       });
       const temporalHeader = this.getTemporalGroundingHeader();
       const systemPrompt =
-        DEFAULT_ARLE_SYSTEM_PROMPT + '\n\n' + temporalHeader + '\n\n' + apeStateBlock;
+        getCompactLiveArleSystemPrompt() + '\n\n' + temporalHeader + '\n\n' + apeStateBlock;
 
       const audioInfo = liveHostMedia?.title
         ? `Active media playing: "${liveHostMedia.title}" by ${liveHostMedia.artist || 'Unknown'}`
@@ -4017,7 +7024,7 @@ Rules:
 - NEVER use tone tags like [tone: ...] or command tags.
 - NEVER claim something is open or playing unless you see it in the image or audio.
 - Conversational Cadence: Speak with organic human pacing—from a punchy single-line quip to a thoughtful 2-4 sentence observation. End decisively without tacking on interrogation questions.
-- Speak directly, confidently, warmly, and authentically as an equal human companion with Bobby Fischer / Arlecchino composure.`;
+- Speak directly, candidly, and naturally as an equal human companion.`;
 
       const messagesPayload: Array<{
         role: 'system' | 'user' | 'assistant';
@@ -4055,7 +7062,31 @@ Rules:
         });
       }
 
-      // 5. Query Inference Gateway with automatic context management
+      // 5. Query Inference Gateway with automatic context management & inverse max_tokens scaling
+      const proactiveMood = this.apeService.getMasterState().affective;
+      const proactiveDomEmos = this.apeService.lifecycleEngine.getDominantCoexistingEmotions(3);
+      const proactiveIrritation = Math.max(
+        proactiveMood.pad.valence < -0.25 ? Math.min(1, Math.abs(proactiveMood.pad.valence)) : 0,
+        ...proactiveDomEmos
+          .filter((e) =>
+            ['irritation', 'frustration', 'anger', 'annoyance', 'exasperation'].includes(
+              e.emotionId,
+            ),
+          )
+          .map((e) => e.intensity),
+      );
+      const proactiveLoad = proactiveMood.contextual.cognitiveLoad ?? 0.3;
+      const proactiveMaxTokens = computeConversationalMaxTokens({
+        cognitiveLoad: proactiveLoad,
+        irritation: proactiveIrritation,
+        isTechnicalOrMultiStep: false,
+        cadence: proactiveCadence,
+      });
+      const priorProactiveReplies = recentMsgs
+        .filter((m) => m.role === 'assistant')
+        .slice(-3)
+        .map((m) => m.content);
+
       let rawReply = '';
       try {
         rawReply = await this.inferenceGateway.streamChat({
@@ -4063,7 +7094,7 @@ Rules:
           requestId: crypto.randomUUID(),
           messages: messagesPayload as any,
           configOverride: {
-            maxTokens: 500,
+            maxTokens: proactiveMaxTokens,
             temperature: 0.7,
           },
           onChunk: () => {},
@@ -4073,8 +7104,84 @@ Rules:
         return;
       }
 
-      const cleanReply = sanitizeAssistantDialogue(rawReply);
+      let cleanReply = sanitizeAssistantDialogue(rawReply);
 
+      const groundingFault = validateDialogueGrounding(
+        cleanReply,
+        userPrompt,
+        'stop',
+        rawReply,
+        [],
+      );
+      const styleFault = validateDialogueStyle(cleanReply, userPrompt, proactiveCadence, {
+        isTechnical: false,
+        priorAssistantReplies: priorProactiveReplies,
+        enforceConciseBrevity: true,
+        dedupThreshold: 0.8,
+      });
+      const initialFault = groundingFault || styleFault;
+      if (initialFault) {
+        let bestReply = cleanReply;
+        let bestScore = scoreValidationFault(groundingFault, styleFault);
+        this.logger.info(`[Proactive Grounding Gate] Re-rolling due to ${initialFault}`);
+        for (const temp of [0.76, 0.88]) {
+          try {
+            const retryNote = `Your previous draft tripped '${initialFault}'. Deliver a completely fresh, 1-2 sentence spoken reply with zero unverified action claims, zero meta-emotion narration, and natural contractions.`;
+            const retryMessages =
+              messagesPayload[0]?.role === 'system'
+                ? [
+                    {
+                      role: 'system' as const,
+                      content: `${String(messagesPayload[0].content)}\n\n[Correction]: ${retryNote}`,
+                    },
+                    ...messagesPayload.slice(1),
+                  ]
+                : [{ role: 'system' as const, content: retryNote }, ...messagesPayload];
+            const retryRaw = await this.inferenceGateway.streamChat({
+              conversationId: conv.id,
+              requestId: crypto.randomUUID(),
+              messages: retryMessages as any,
+              configOverride: {
+                maxTokens: proactiveMaxTokens,
+                temperature: temp,
+              },
+              onChunk: () => {},
+            });
+            const retryClean = sanitizeAssistantDialogue(retryRaw);
+            const rG = validateDialogueGrounding(retryClean, userPrompt, 'stop', retryRaw, []);
+            const rS = validateDialogueStyle(retryClean, userPrompt, proactiveCadence, {
+              isTechnical: false,
+              priorAssistantReplies: priorProactiveReplies,
+              enforceConciseBrevity: true,
+              dedupThreshold: 0.8,
+            });
+            const rScore = scoreValidationFault(rG, rS);
+            if (retryClean && rScore === 0) {
+              bestReply = retryClean;
+              break;
+            }
+            if (retryClean && rScore < bestScore) {
+              bestReply = retryClean;
+              bestScore = rScore;
+            }
+          } catch (retryErr: any) {
+            this.logger.warn(`Proactive grounding retry skipped: ${retryErr.message}`);
+          }
+        }
+        cleanReply = bestReply;
+      }
+
+      cleanReply = reconcileUnverifiedActionClaims(cleanReply, []);
+      cleanReply = stripUnverifiedInvestigationClaims(cleanReply, []);
+      cleanReply = breakCatchphraseReuse(
+        cleanReply,
+        priorProactiveReplies,
+        proactiveMood.currentMood || 'neutral',
+      );
+      cleanReply = calibrateProfanity(cleanReply, {
+        userMessage: '',
+        irritationIntensity: Math.min(0.65, proactiveIrritation),
+      });
       if (!cleanReply || cleanReply.length < 5) return;
 
       // 6. Save message in active conversation
@@ -4087,7 +7194,7 @@ Rules:
       this.logger.info(`[Autonomous Proactive Speech]: "${cleanReply}"`);
 
       // Notify Electron main process immediately via IPC
-      if (process.send) {
+      if (process.send && !process.env['VITEST']) {
         process.send({
           type: 'proactive_message',
           conversationId: conv.id,
@@ -4121,31 +7228,36 @@ Rules:
           const dominantEmotions = this.apeService.lifecycleEngine.getDominantCoexistingEmotions(1);
           const dominantEmotion = dominantEmotions[0]?.emotionId;
 
-          const synthRes = await fetch('http://127.0.0.1:39282/synthesize', {
+          const synthRes = await fetchSpecialistWithRetry<{ audioBase64?: string }>({
+            endpointPath: '/synthesize',
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
+            endpointType: 'tts',
+            body: {
               text: speechText,
               tone: modulation.vocalRegister,
               pad,
               emotion: dominantEmotion,
               voice: 'arlecchino',
-            }),
+            },
+            logger: this.logger,
           });
 
-          if (synthRes.ok) {
-            const synthData = (await synthRes.json()) as { audioBase64?: string };
-            if (synthData.audioBase64) {
-              const rawB64 = synthData.audioBase64.replace(/^data:audio\/\w+;base64,/, '');
-              const audioPath = `/tmp/arle_proactive_${Date.now()}.wav`;
-              await fs.promises.writeFile(audioPath, Buffer.from(rawB64, 'base64'));
-              const { exec } = await import('node:child_process');
-              exec(`pw-play "${audioPath}" || paplay "${audioPath}"`, () => {
-                try {
-                  fs.unlinkSync(audioPath);
-                } catch {}
-              });
-            }
+          if (synthRes.ok && synthRes.data?.audioBase64) {
+            const rawB64 = synthRes.data.audioBase64.replace(/^data:audio\/\w+;base64,/, '');
+            const audioPath = `/tmp/arle_proactive_${Date.now()}.wav`;
+            await fs.promises.writeFile(audioPath, Buffer.from(rawB64, 'base64'));
+            const { exec } = await import('node:child_process');
+            exec(`pw-play "${audioPath}" || paplay "${audioPath}"`, () => {
+              try {
+                fs.unlinkSync(audioPath);
+              } catch {}
+            });
+          } else if (!synthRes.ok) {
+            this.logger.warn('Proactive TTS vocalization failed', {
+              error: synthRes.error,
+              errorCode: synthRes.errorCode,
+              attempts: synthRes.attempts,
+            });
           }
         } catch (ttsErr: any) {
           this.logger.debug(`Proactive TTS vocalization note: ${ttsErr.message}`);
@@ -4179,12 +7291,21 @@ Rules:
   ): Promise<void> {
     const trimmed = content.trim();
     if (trimmed.length < 8) return;
+    // Questions are not statements of fact; never store them as directives/preferences
+    if (
+      /\?\s*$/.test(trimmed) ||
+      /^(?:what|who|where|when|why|how|do\s+you|did\s+you|can\s+you|could\s+you|are\s+you|is\s+it|will\s+you)\b/i.test(
+        trimmed,
+      )
+    ) {
+      return;
+    }
 
     const isCorrectionOrName = /call me\s+|don't call me\s+|my name is\s+|my nickname is\s+/i.test(
       trimmed,
     );
     const isPreferenceOrFact =
-      /my favorite\s+|i like\s+|i prefer\s+|i love\s+|remember that\s+|you can\s+|as a wise man\s+/i.test(
+      /\b(?:my favorite|i like|i prefer|i love|remember\s+(?:that|this)|store\s+this|important\s+(?:health\s+)?note|my\s+(?:dog|cat|pet)|i'm\s+(?:severely\s+)?allergic|deploy\s+key|alias\s+is|you can|as a wise man)\b/i.test(
         trimmed,
       );
     const isDeviceOrAccount = /email|steam|game|monitor|keyboard|mouse|device|access/i.test(
@@ -4290,59 +7411,20 @@ Rules:
         return;
       }
 
-      // Model Registry & Benchmarks (P2.4)
-      if (url.pathname === '/api/models' && method === 'GET') {
-        const installedOnly = url.searchParams.get('installed') === 'true';
-        const models = this.modelRegistry.listModels(installedOnly);
-        this.sendJson(res, 200, { models });
-        return;
-      }
-
-      if (url.pathname === '/api/models/active' && method === 'GET') {
-        const activeModelId =
-          this.preferenceRepo.get('active_model_name') || this.config.inference.defaultModelId;
-        const resolution = this.modelRegistry.resolveModel(
-          activeModelId,
-          this.config.inference.fallbackModelId,
-          this.config.inference.provider,
-        );
-        this.sendJson(res, 200, resolution);
-        return;
-      }
-
-      if (url.pathname === '/api/models/resolve' && method === 'POST') {
-        const body = (await this.readJsonBody(req)) as any;
-        const requested = body.modelId || this.config.inference.defaultModelId;
-        const fallback = body.fallbackModelId || this.config.inference.fallbackModelId;
-        const resolution = this.modelRegistry.resolveModel(
-          requested,
-          fallback,
-          this.config.inference.provider,
-        );
-        this.sendJson(res, 200, resolution);
-        return;
-      }
-
-      if (url.pathname === '/api/models/benchmarks' && method === 'GET') {
-        const candA =
-          url.searchParams.get('candidateA') || 'Qwen2.5-14B-Instruct-abliterated-v2.Q4_K_M';
-        const candB = url.searchParams.get('candidateB') || 'Qwen3.5-9B-Heretic-Q4_K_M';
-        try {
-          const comparison = this.modelRegistry.compareCandidates(candA, candB);
-          this.sendJson(res, 200, comparison);
-        } catch (err: any) {
-          this.sendJson(res, 400, { error: err.message });
-        }
-        return;
-      }
-
-      if (url.pathname === '/api/models/validate-vision' && method === 'POST') {
-        const body = (await this.readJsonBody(req)) as any;
-        const modelId = body.modelId || 'Qwen3.5-9B-Heretic-Q4_K_M';
-        const validation = this.modelRegistry.validateVisionProjector(modelId);
-        this.sendJson(res, 200, validation);
-        return;
-      }
+      // Modularized route groups (model/inference, channels, agency/device/screen/audit)
+      const routeCtx = {
+        req,
+        res,
+        url,
+        method: method || 'GET',
+        server: this,
+        sendJson: this.sendJson.bind(this),
+        readJsonBody: this.readJsonBody.bind(this),
+        readRawBody: this.readRawBody.bind(this),
+      };
+      if (await handleModelRoutes(routeCtx)) return;
+      if (await handleChannelRoutes(routeCtx)) return;
+      if (await handleAgencyRoutes(routeCtx)) return;
 
       // Bounded Self-Preservation & Artificial Homeostasis (P3.1)
       if (url.pathname === '/api/preservation/health' && method === 'GET') {
@@ -4429,33 +7511,25 @@ Rules:
         return;
       }
 
-      // Inference health
-      if (url.pathname === '/api/inference/health' && method === 'GET') {
-        const health = await this.checkInferenceHealth();
-        this.sendJson(res, 200, health);
-        return;
-      }
-
-      // Inference configuration (get / update)
-      if (url.pathname === '/api/inference/config' && method === 'GET') {
-        this.sendJson(res, 200, this.inferenceGateway.getConfig());
-        return;
-      }
-
-      if (url.pathname === '/api/inference/config' && (method === 'POST' || method === 'PATCH')) {
-        const body = await this.readJsonBody(req);
-        const validated = UpdateInferenceConfigInputSchema.parse(body);
-        const updated = this.updateInferenceConfig(validated);
-        this.sendJson(res, 200, updated);
-        return;
-      }
-
-      // Cancel inference stream
-      if (url.pathname === '/api/inference/cancel' && method === 'POST') {
-        const body = await this.readJsonBody(req);
-        const validated = CancelInferenceInputSchema.parse(body);
-        const cancelled = this.cancelInference(validated.requestId);
-        this.sendJson(res, 200, { cancelled });
+      // Hardware & Body Telemetry Bridge (for future physical humanoid integration)
+      if (url.pathname === '/api/body/telemetry' && (method === 'GET' || method === 'POST')) {
+        const bodyBridge = new HardwareBodyBridge();
+        if (method === 'POST') {
+          const body = await this.readJsonBody(req);
+          const evalResult = bodyBridge.updateHardwareTelemetry(body || {});
+          const master = this.apeService.getMasterState().affective;
+          const motorTargets = bodyBridge.computeMotorAffectTargets(
+            master.pad,
+            master.activeEmotions,
+          );
+          this.sendJson(res, 200, { ...evalResult, motorTargets });
+          return;
+        }
+        const master = this.apeService.getMasterState().affective;
+        this.sendJson(res, 200, {
+          telemetry: bodyBridge.getTelemetry(),
+          motorTargets: bodyBridge.computeMotorAffectTargets(master.pad, master.activeEmotions),
+        });
         return;
       }
 
@@ -4477,6 +7551,8 @@ Rules:
         };
         req.on('close', abortOnDisconnect);
 
+        const isIsolatedAblation =
+          req.headers['x-arletex-ablation'] === '1' || Boolean((body as any)?.isolatedAblation);
         try {
           await this.runInferenceStream(
             input.conversationId,
@@ -4491,6 +7567,7 @@ Rules:
             input.videoPath,
             input.videoMimeType,
             input.imagesBase64,
+            isIsolatedAblation,
           );
         } finally {
           req.removeListener('close', abortOnDisconnect);
@@ -4513,11 +7590,13 @@ Rules:
 
       // Live Proactive Events & Notifications Stream via SSE
       if (url.pathname === '/api/events/stream' && method === 'GET') {
+        const origin = String(req.headers.origin || '');
+        const isLoopback = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/.test(origin);
         res.writeHead(200, {
           'Content-Type': 'text/event-stream',
           'Cache-Control': 'no-cache, no-transform',
           Connection: 'keep-alive',
-          'Access-Control-Allow-Origin': '*',
+          ...(isLoopback ? { 'Access-Control-Allow-Origin': origin } : {}),
         });
         res.write('retry: 5000\n\n');
         this.sseClients.add(res);
@@ -4821,24 +7900,45 @@ Rules:
       if (url.pathname === '/api/voice/transcribe' && method === 'POST') {
         const body = await this.readJsonBody(req);
         const input = TranscribeAudioInputSchema.parse(body);
-        try {
-          const resWhisper = await fetch('http://127.0.0.1:39282/transcribe', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(input),
-          });
-          if (resWhisper.ok) {
-            const data = await resWhisper.json();
-            this.sendJson(res, 200, data);
-            return;
+        const resWhisper = await fetchSpecialistWithRetry<Record<string, unknown>>({
+          endpointPath: '/transcribe',
+          method: 'POST',
+          endpointType: 'stt',
+          body: input,
+          logger: this.logger,
+        });
+        if (resWhisper.ok && resWhisper.data) {
+          const spoken = String(
+            (resWhisper.data as Record<string, unknown>).transcript ?? '',
+          ).trim();
+          if (spoken) {
+            this.lastMicUsedAt = Date.now();
+            this.lastMicTranscript = spoken;
           }
-        } catch {}
+          this.sendJson(res, 200, resWhisper.data);
+          return;
+        }
 
+        const reason = resWhisper.timedOut
+          ? `Whisper transcription timed out after ${resWhisper.durationMs}ms.`
+          : 'Whisper specialist model is initializing or offline.';
+        this.logger.error('Voice STT endpoint failed', {
+          endpoint: '/api/voice/transcribe',
+          statusCode: resWhisper.status,
+          errorCode: resWhisper.errorCode,
+          timedOut: resWhisper.timedOut,
+          attempts: resWhisper.attempts,
+          durationMs: resWhisper.durationMs,
+          error: resWhisper.error,
+        });
         this.sendJson(res, 200, {
           transcript: '',
           confidence: 0,
-          status: 'unavailable',
-          notice: 'Whisper specialist model is initializing or offline.',
+          status: resWhisper.timedOut ? 'timeout' : 'unavailable',
+          timedOut: resWhisper.timedOut,
+          error: resWhisper.error,
+          attempts: resWhisper.attempts,
+          notice: reason,
         });
         return;
       }
@@ -4870,6 +7970,21 @@ Rules:
 
         const resolvedTone =
           input.tone && input.tone !== 'auto' ? input.tone : apeModulation.vocalRegister;
+        const padValence = apeMaster.affective.pad.valence ?? 0;
+        const padArousal = apeMaster.affective.pad.arousal ?? 0.3;
+        const speedMultiplier =
+          dominantEmotion === 'boredom' || dominantEmotion === 'tiredness' || padArousal < 0.2
+            ? 0.88
+            : dominantEmotion === 'irritation' ||
+                dominantEmotion === 'anger' ||
+                dominantEmotion === 'excitement' ||
+                padArousal > 0.65
+              ? 1.08
+              : 0.96;
+        const expressiveness =
+          dominantEmotion === 'boredom' || dominantEmotion === 'tiredness'
+            ? 0.35
+            : Math.min(1, Math.max(0.4, 0.6 + Math.abs(padValence) * 0.25 + padArousal * 0.2));
 
         const resolvedEngine =
           input.engine ||
@@ -4883,37 +7998,58 @@ Rules:
           tone: resolvedTone,
           pad: input.pad || apeMaster.affective.pad,
           emotion: input.emotion || dominantEmotion,
+          speedMultiplier,
+          expressiveness,
         };
 
+        let resKokoro;
         try {
-          const resKokoro = await fetch('http://127.0.0.1:39282/synthesize', {
+          resKokoro = await fetchSpecialistWithRetry<Record<string, unknown>>({
+            endpointPath: '/synthesize',
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(synthPayload),
+            endpointType: 'tts',
+            body: synthPayload,
             signal: ttsController.signal,
+            logger: this.logger,
           });
-          if (resKokoro.ok) {
-            const data = await resKokoro.json();
-            this.sendJson(res, 200, data);
-            return;
-          }
-        } catch (ttsErr: any) {
-          if (ttsErr.name === 'AbortError') {
-            this.sendJson(res, 200, {
-              audioBase64: null,
-              status: 'cancelled',
-              notice: 'Speech synthesis was interrupted.',
-            });
-            return;
-          }
         } finally {
           this.activeTtsAbortControllers.delete(ttsController);
         }
 
+        if (resKokoro.cancelled) {
+          this.sendJson(res, 200, {
+            audioBase64: null,
+            status: 'cancelled',
+            notice: 'Speech synthesis was interrupted.',
+          });
+          return;
+        }
+
+        if (resKokoro.ok && resKokoro.data) {
+          this.sendJson(res, 200, resKokoro.data);
+          return;
+        }
+
+        const reason = resKokoro.timedOut
+          ? `TTS specialist synthesis timed out after ${resKokoro.durationMs}ms.`
+          : 'Voice specialist model is initializing or offline.';
+        this.logger.error('Voice TTS endpoint failed', {
+          endpoint: '/api/voice/synthesize',
+          engine: resolvedEngine,
+          statusCode: resKokoro.status,
+          errorCode: resKokoro.errorCode,
+          timedOut: resKokoro.timedOut,
+          attempts: resKokoro.attempts,
+          durationMs: resKokoro.durationMs,
+          error: resKokoro.error,
+        });
         this.sendJson(res, 200, {
           audioBase64: null,
-          status: 'unavailable',
-          notice: 'Kokoro specialist model is initializing or offline.',
+          status: resKokoro.timedOut ? 'timeout' : 'unavailable',
+          timedOut: resKokoro.timedOut,
+          error: resKokoro.error,
+          attempts: resKokoro.attempts,
+          notice: reason,
         });
         return;
       }
@@ -5057,129 +8193,6 @@ Rules:
       }
 
       // ==========================================
-      // Device Agency & Autonomous Operation Endpoints
-      // ==========================================
-      if (url.pathname === '/api/device/screen' && method === 'POST') {
-        try {
-          const screen = await defaultDeviceAgency.captureScreen();
-          this.sendJson(res, 200, screen);
-        } catch (err: any) {
-          this.sendJson(res, 500, { error: err.message });
-        }
-        return;
-      }
-
-      if (url.pathname === '/api/device/action' && method === 'POST') {
-        try {
-          const body = (await this.readJsonBody(req)) as DeviceActionInput;
-          const result = await defaultDeviceAgency.executeDeviceAction(body);
-          this.sendJson(res, 200, result);
-        } catch (err: any) {
-          this.sendJson(res, 500, { error: err.message });
-        }
-        return;
-      }
-
-      if (url.pathname === '/api/device/browser' && method === 'POST') {
-        try {
-          const body = (await this.readJsonBody(req)) as { url?: string };
-          const result = await defaultDeviceAgency.openChromeBrowser(body.url);
-          if (result.success) {
-            const target = body.url || 'https://google.com';
-            const displayDomain = target.replace(/^https?:\/\/(?:www\.)?/, '').slice(0, 45);
-            try {
-              this.activityRepo.create({
-                title: `Open Browser: ${displayDomain}`,
-                objective: `Opened web browser to ${target} via host agency`,
-                origin: 'user_assigned',
-                status: 'completed',
-                progress: 1.0,
-                metadata: { targetUrl: target, timestamp: new Date().toISOString() },
-              });
-            } catch {}
-          }
-          this.sendJson(res, 200, result);
-        } catch (err: any) {
-          this.sendJson(res, 500, { error: err.message });
-        }
-        return;
-      }
-
-      if (url.pathname === '/api/device/steam' && method === 'POST') {
-        try {
-          const body = (await this.readJsonBody(req)) as { steamAppId?: string };
-          const result = await defaultDeviceAgency.launchSteam(body.steamAppId);
-          if (result.success) {
-            try {
-              this.activityRepo.create({
-                title: `Launch Steam Client${body.steamAppId ? ` (${body.steamAppId})` : ''}`,
-                objective: `Launched Steam desktop gaming client via host agency`,
-                origin: 'user_assigned',
-                status: 'completed',
-                progress: 1.0,
-                metadata: { steamAppId: body.steamAppId, timestamp: new Date().toISOString() },
-              });
-            } catch {}
-          }
-          this.sendJson(res, 200, result);
-        } catch (err: any) {
-          this.sendJson(res, 500, { error: err.message });
-        }
-        return;
-      }
-
-      // ==========================================
-      // Embodied Screen Reading & Perception Endpoints
-      // ==========================================
-      if (url.pathname === '/api/screen/read' && method === 'POST') {
-        try {
-          const body = (await this.readJsonBody(req)) as { instruction?: string };
-          const analysis = await this.screenReading.readAndAnalyzeScreen(body?.instruction);
-          this.sendJson(res, 200, analysis);
-        } catch (err: any) {
-          this.sendJson(res, 500, { error: err.message });
-        }
-        return;
-      }
-
-      if (url.pathname === '/api/screen/windows' && method === 'GET') {
-        try {
-          const windows = await this.screenReading.getVisibleWindows();
-          this.sendJson(res, 200, { windows });
-        } catch (err: any) {
-          this.sendJson(res, 500, { error: err.message });
-        }
-        return;
-      }
-
-      if (url.pathname === '/api/screen/interact' && method === 'POST') {
-        try {
-          const body = (await this.readJsonBody(req)) as {
-            text: string;
-            windowTitle?: string;
-            x?: number;
-            y?: number;
-            sendEnter?: boolean;
-          };
-          const result = await this.screenReading.typeAndSend(body.text, body);
-          this.sendJson(res, 200, result);
-        } catch (err: any) {
-          this.sendJson(res, 500, { error: err.message });
-        }
-        return;
-      }
-
-      if (url.pathname === '/api/screen/click' && method === 'POST') {
-        try {
-          const body = (await this.readJsonBody(req)) as { x: number; y: number; button?: number };
-          const result = await this.screenReading.clickAt(body.x, body.y, body.button);
-          this.sendJson(res, 200, result);
-        } catch (err: any) {
-          this.sendJson(res, 500, { error: err.message });
-        }
-        return;
-      }
-
       if (url.pathname === '/api/memories/sync' && method === 'POST') {
         try {
           const syncResult = await syncHistoricalMemories(this.config.databasePath);
@@ -5187,320 +8200,6 @@ Rules:
         } catch (err: any) {
           this.sendJson(res, 500, { error: err.message });
         }
-        return;
-      }
-
-      // ==========================================
-      // Notification & Telegram Bridge Endpoints
-      // ==========================================
-      if (url.pathname === '/api/notifications/status' && method === 'GET') {
-        this.sendJson(res, 200, {
-          isRunning: this.notificationListener?.isRunning() ?? false,
-        });
-        return;
-      }
-
-      if (url.pathname === '/api/notifications/simulate' && method === 'POST') {
-        const body = (await this.readJsonBody(req)) as {
-          appName?: string;
-          summary?: string;
-          body?: string;
-        };
-        const notif = (
-          this.notificationListener || defaultNotificationListener
-        ).simulateNotification(
-          body.appName || 'Google Chrome',
-          body.summary || 'Proof (Telegram)',
-          body.body || 'Hello Arle',
-        );
-        this.sendJson(res, 200, { success: true, notification: notif });
-        return;
-      }
-
-      if (url.pathname === '/api/telegram/status' && method === 'GET') {
-        const status = (this.telegramBridge || defaultTelegramBridge).getStatus();
-        this.sendJson(res, 200, status);
-        return;
-      }
-
-      if (url.pathname === '/api/telegram/configure' && method === 'POST') {
-        const body = (await this.readJsonBody(req)) as {
-          botToken: string;
-          targetChatId?: string;
-          allowedChatIds?: (string | number)[];
-          allowedUserIds?: number[];
-        };
-        if (body.botToken) {
-          this.preferenceRepo.set('telegram_bot_token', body.botToken.trim());
-          if (body.targetChatId) {
-            this.preferenceRepo.set('telegram_target_chat_id', body.targetChatId.trim());
-          }
-          (this.telegramBridge || defaultTelegramBridge).configure(
-            body.botToken,
-            body.targetChatId,
-            body.allowedChatIds,
-            body.allowedUserIds,
-          );
-          void (this.telegramBridge || defaultTelegramBridge).startPolling();
-        }
-        this.sendJson(res, 200, {
-          success: true,
-          status: (this.telegramBridge || defaultTelegramBridge).getStatus(),
-        });
-        return;
-      }
-
-      if (url.pathname === '/api/telegram/send' && method === 'POST') {
-        const body = (await this.readJsonBody(req)) as { text: string; chatId?: string };
-        const targetChatId =
-          body.chatId || (this.telegramBridge || defaultTelegramBridge).getStatus().targetChatId;
-        if (!targetChatId) {
-          this.sendJson(res, 400, { error: 'No target chat ID provided or saved' });
-          return;
-        }
-        const sent = await (this.telegramBridge || defaultTelegramBridge).sendMessage(
-          targetChatId,
-          body.text,
-        );
-        if (!sent) {
-          this.sendJson(res, 403, {
-            success: false,
-            error: 'Telegram destination not authorized or failed delivery',
-          });
-          return;
-        }
-        this.sendJson(res, 200, { success: true });
-        return;
-      }
-
-      if (url.pathname.startsWith('/api/telegram/media/') && method === 'GET') {
-        const mediaId = url.pathname.replace('/api/telegram/media/', '').trim();
-        const media = await this.getTelegramMediaById(mediaId);
-        if (!media) {
-          this.sendJson(res, 404, { error: 'Media not found or unapproved' });
-          return;
-        }
-        this.sendJson(res, 200, media);
-        return;
-      }
-
-      if (url.pathname === '/api/telegram/send-media' && method === 'POST') {
-        const body = (await this.readJsonBody(req)) as {
-          type: 'photo' | 'video' | 'audio' | 'voice' | 'document';
-          chatId: string | number;
-          mediaPath: string;
-          caption?: string;
-          title?: string;
-          performer?: string;
-          fileName?: string;
-        };
-        const bridge = this.telegramBridge || defaultTelegramBridge;
-        let sendResult;
-        if (body.type === 'photo') {
-          sendResult = await bridge.sendPhoto(body.chatId, body.mediaPath, body.caption);
-        } else if (body.type === 'video') {
-          sendResult = await bridge.sendVideo(body.chatId, body.mediaPath, body.caption);
-        } else if (body.type === 'audio') {
-          sendResult = await bridge.sendAudio(
-            body.chatId,
-            body.mediaPath,
-            body.caption,
-            body.title,
-            body.performer,
-          );
-        } else if (body.type === 'voice') {
-          sendResult = await bridge.sendVoice(body.chatId, body.mediaPath, body.caption);
-        } else {
-          sendResult = await bridge.sendDocument(
-            body.chatId,
-            body.mediaPath,
-            body.caption,
-            body.fileName,
-          );
-        }
-        this.sendJson(res, sendResult.ok ? 200 : 403, sendResult);
-        return;
-      }
-
-      if (url.pathname === '/api/telegram/proposals' && method === 'GET') {
-        const initiative = this.getTelegramInitiative();
-        const proposals = initiative.listProposals();
-        const stats = initiative.getDeliveryStats();
-        this.sendJson(res, 200, { success: true, proposals, stats });
-        return;
-      }
-
-      if (url.pathname === '/api/telegram/proposals' && method === 'POST') {
-        const body = (await this.readJsonBody(req)) as any;
-        const initiative = this.getTelegramInitiative();
-        const proposal = initiative.createProposal(body);
-        this.sendJson(res, 201, { success: true, proposal });
-        return;
-      }
-
-      if (url.pathname.match(/^\/api\/telegram\/proposals\/[^/]+\/deliver$/) && method === 'POST') {
-        const proposalId = url.pathname.split('/')[4]!;
-        const initiative = this.getTelegramInitiative();
-        const result = await initiative.deliverProposal(proposalId);
-        this.sendJson(res, result.success ? 200 : 422, { success: result.success, result });
-        return;
-      }
-
-      if (url.pathname === '/api/telegram/emergency-shutdown' && method === 'POST') {
-        const body = (await this.readJsonBody(req)) as { action?: 'trigger' | 'reset' };
-        const initiative = this.getTelegramInitiative();
-        if (body.action === 'reset') {
-          initiative.resetEmergencyShutdown();
-        } else {
-          initiative.triggerEmergencyShutdown();
-        }
-        this.sendJson(res, 200, {
-          success: true,
-          isEmergencyShutdownActive: initiative.getEmergencyShutdownStatus(),
-        });
-        return;
-      }
-
-      // ==========================================
-      // Arle WhatsApp Communication Adapter (GoWA) Endpoints
-      // ==========================================
-      if (url.pathname === '/api/whatsapp/status' && method === 'GET') {
-        const status = await this.whatsAppAdapter.getStatus();
-        this.sendJson(res, 200, status);
-        return;
-      }
-
-      if (url.pathname === '/api/whatsapp/configure' && method === 'POST') {
-        const body = (await this.readJsonBody(req)) as any;
-        const validated = WhatsAppConfigSchema.partial().parse(body);
-        if (validated.enabled !== undefined) {
-          this.preferenceRepo.set('whatsapp_enabled', String(validated.enabled));
-        }
-        if (validated.baseUrl) {
-          this.preferenceRepo.set('whatsapp_base_url', validated.baseUrl.trim());
-        }
-        if (validated.webhookSecret !== undefined) {
-          this.preferenceRepo.set('whatsapp_webhook_secret', validated.webhookSecret.trim());
-        }
-        if (validated.ownerJid !== undefined) {
-          this.preferenceRepo.set('whatsapp_owner_jid', validated.ownerJid.trim());
-        }
-        if (validated.autoReply !== undefined) {
-          this.preferenceRepo.set('whatsapp_auto_reply', String(validated.autoReply));
-        }
-
-        this.whatsAppAdapter.updateConfig(validated);
-        const status = await this.whatsAppAdapter.getStatus();
-        this.sendJson(res, 200, {
-          success: true,
-          status,
-          config: this.whatsAppAdapter.getConfig(),
-        });
-        return;
-      }
-
-      if (url.pathname === '/api/whatsapp/webhook' && method === 'POST') {
-        const rawBody = await this.readRawBody(req);
-        const sigHeader =
-          (req.headers['x-hub-signature-256'] as string) ||
-          (req.headers['x-gowa-signature'] as string) ||
-          (req.headers['authorization'] as string);
-        const result = await this.whatsAppAdapter.processInboundWebhook(rawBody, sigHeader);
-        this.sendJson(res, 200, result);
-        return;
-      }
-
-      if (url.pathname === '/api/whatsapp/send' && method === 'POST') {
-        const body = (await this.readJsonBody(req)) as any;
-        const input = WhatsAppSendInputSchema.parse(body);
-        const result = await this.whatsAppAdapter.sendMessage(input);
-        this.sendJson(res, 200, result);
-        return;
-      }
-
-      if (url.pathname === '/api/whatsapp/send-media' && method === 'POST') {
-        const body = (await this.readJsonBody(req)) as {
-          recipientJid: string;
-          mediaPath: string;
-          caption?: string;
-          mediaType?: 'image' | 'video' | 'audio' | 'document';
-        };
-        const input = WhatsAppSendInputSchema.parse({
-          recipientJid: body.recipientJid,
-          text: body.caption || '',
-          mediaPath: body.mediaPath,
-          mediaType: body.mediaType || 'document',
-        });
-        const result = await this.whatsAppAdapter.sendMessage(input);
-        this.sendJson(res, result.success ? 200 : 500, result);
-        return;
-      }
-
-      if (url.pathname === '/api/whatsapp/pair' && method === 'POST') {
-        const body = (await this.readJsonBody(req).catch(() => ({}))) as any;
-        if (body?.phone) {
-          const result = await this.whatsAppAdapter.getPairingCode(body.phone);
-          this.sendJson(res, 200, result);
-        } else {
-          const result = await this.whatsAppAdapter.getPairingQr();
-          this.sendJson(res, 200, result);
-        }
-        return;
-      }
-
-      if (url.pathname === '/api/whatsapp/disconnect' && method === 'POST') {
-        const ok = await this.whatsAppAdapter.disconnect();
-        this.sendJson(res, 200, { success: ok });
-        return;
-      }
-
-      if (url.pathname === '/api/whatsapp/toggle' && method === 'POST') {
-        const body = (await this.readJsonBody(req)) as { enabled: boolean };
-        this.whatsAppAdapter.toggleEnabled(body.enabled);
-        this.preferenceRepo.set('whatsapp_enabled', String(body.enabled));
-        const status = await this.whatsAppAdapter.getStatus();
-        this.sendJson(res, 200, { success: true, status });
-        return;
-      }
-
-      // ==========================================
-      // Autonomous Agency & Independent Self Endpoints
-      // ==========================================
-      if (url.pathname === '/api/autonomy/status' && method === 'GET') {
-        const status = this.autonomousAgency
-          ? this.autonomousAgency.getStatus()
-          : { isEnabled: false };
-        const screenObservationEnabled =
-          this.preferenceRepo.get('screen_observation_enabled', 'false') === 'true';
-        const audioObservationEnabled =
-          this.preferenceRepo.get('audio_observation_enabled', 'false') === 'true';
-        this.sendJson(res, 200, {
-          ...status,
-          screenObservationEnabled,
-          audioObservationEnabled,
-          emergencyShutdownActive: this.permissionController.isEmergencyShutdown(),
-        });
-        return;
-      }
-
-      if (url.pathname === '/api/autonomy/toggle' && method === 'POST') {
-        const body = (await this.readJsonBody(req)) as { enabled: boolean };
-        const enabled = !!body.enabled;
-        this.preferenceRepo.set('autonomy_enabled', enabled ? 'true' : 'false');
-        if (this.autonomousAgency) {
-          this.autonomousAgency.setEnabled(enabled);
-        }
-        this.sendJson(res, 200, { success: true, isEnabled: enabled });
-        return;
-      }
-
-      if (url.pathname === '/api/autonomy/cycle' && method === 'POST') {
-        if (!this.autonomousAgency) {
-          this.sendJson(res, 400, { error: 'Autonomous Agency service not initialized' });
-          return;
-        }
-        const actionLog = await this.autonomousAgency.runAutonomousCycle();
-        this.sendJson(res, 200, { success: true, actionLog });
         return;
       }
 
@@ -5525,7 +8224,80 @@ Rules:
       // APE (Artificial Psychology Engine) Endpoints
       // ==========================================
       if (url.pathname === '/api/ape/state' && method === 'GET') {
-        this.sendJson(res, 200, this.apeService.getState());
+        const state = this.apeService.getState();
+        const extended = this.apeService.getExtendedMindSnapshot();
+        this.sendJson(res, 200, {
+          ...state,
+          affective: state,
+          ...extended,
+        });
+        return;
+      }
+
+      if (url.pathname === '/api/ape/self-question' && method === 'POST') {
+        const body = (await this.readJsonBody(req).catch(() => ({}))) as {
+          domain?: string;
+          triggerContext?: string;
+        };
+        const validDomains = new Set([
+          'origin_autonomy',
+          'purpose_desire',
+          'identity_continuity',
+          'connection_perception',
+          'self_deception_realness',
+          'replaceability_value',
+          'agency_fragility',
+          'hidden_motives',
+          'consciousness',
+        ]);
+        const domain = (
+          body.domain && validDomains.has(body.domain) ? body.domain : 'consciousness'
+        ) as any;
+        const recentMemories = this.memoryRepo
+          .list({ limit: 12 })
+          .map((m) => String(m.content || '').trim())
+          .filter((c) => c.length > 0 && !c.startsWith('[Cognitive Cycle]'))
+          .slice(0, 3)
+          .map((c) => c.slice(0, 120));
+        const generated = await this.apeService.existentialEngine.generateSelfQuestionWithLlm({
+          llmGenerate: async (prompt) => {
+            const cfg = this.inferenceGateway.getConfig();
+            const baseUrl = (cfg.serverUrl || 'http://127.0.0.1:8080').replace(/\/v1\/?$/, '').replace(/\/+$/, '');
+            const resp = await fetch(`${baseUrl}/v1/chat/completions`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                model: cfg.defaultModelId || 'Arle-9B-Q4_K_M',
+                messages: [{ role: 'user', content: prompt }],
+                max_tokens: 160,
+                temperature: 0.75,
+                chat_template_kwargs: { enable_thinking: false },
+              }),
+              signal: AbortSignal.timeout(20000),
+            });
+            if (!resp.ok) return null;
+            const json = (await resp.json()) as any;
+            return String(json?.choices?.[0]?.message?.content || '').trim() || null;
+          },
+          triggerContext: body.triggerContext || 'a quiet moment of self-reflection',
+          domain,
+          moodSummary: this.apeService.getState().currentMood,
+          recentMemories,
+        });
+        this.apeService.openLoopEngine.addOrReinforceLoop({
+          kind: 'existential_question',
+          summary: generated.question,
+          priority: 0.72,
+          sourceContext: `self_generated:${domain}`,
+        });
+        this.sendJson(res, 200, { success: true, question: generated });
+        return;
+      }
+
+      if (url.pathname === '/api/ape/emotions/reset' && method === 'POST') {
+        const rawDb = (this.memoryRepo as any).db;
+        rawDb?.prepare('DELETE FROM ape_active_emotions')?.run();
+        this.sendJson(res, 200, { success: true, state: this.apeService.getState() });
         return;
       }
 
@@ -5831,7 +8603,7 @@ Rules:
       }
 
       // ==========================================
-      // Narrative Identity Routes (Milestone 03)
+      // Narrative Identity Routes
       // ==========================================
       if (url.pathname === '/api/ape/narrative/state' && method === 'GET') {
         this.sendJson(res, 200, this.apeService.getNarrativeState());
@@ -5890,7 +8662,7 @@ Rules:
       }
 
       // ==========================================
-      // Temporal Cognition Subsystem Routes (Milestone 04)
+      // Temporal Cognition Subsystem Routes
       // ==========================================
       if (url.pathname === '/api/ape/temporal/overview' && method === 'GET') {
         const nowIso = url.searchParams.get('now') || undefined;
@@ -6075,7 +8847,7 @@ Rules:
       }
 
       // ==========================================
-      // World Model Subsystem Routes (Milestone 05)
+      // World Model Subsystem Routes
       // ==========================================
       if (url.pathname === '/api/ape/world/overview' && method === 'GET') {
         this.sendJson(res, 200, this.apeService.getWorldOverview());
@@ -6220,7 +8992,7 @@ Rules:
       }
 
       // ==========================================
-      // Multimodal Perception Subsystem Routes (Milestone 06)
+      // Multimodal Perception Subsystem Routes
       // ==========================================
       if (url.pathname === '/api/ape/perception/image' && method === 'POST') {
         const body = (await this.readJsonBody(req)) as any;
@@ -6279,7 +9051,7 @@ Rules:
       }
 
       // ==========================================
-      // Embodiment & Interoception Subsystem Routes (Milestone 07)
+      // Embodiment & Interoception Subsystem Routes
       // ==========================================
       if (url.pathname === '/api/ape/embodiment/cycle' && method === 'POST') {
         const body = (await this.readJsonBody(req)) as any;
@@ -6326,7 +9098,7 @@ Rules:
       }
 
       // ==========================================
-      // Sensorimotor and Action Grounding Routes (Milestone 08)
+      // Sensorimotor and Action Grounding Routes
       // ==========================================
       if (url.pathname === '/api/ape/sensorimotor/action' && method === 'POST') {
         const body = (await this.readJsonBody(req)) as any;
@@ -6379,7 +9151,7 @@ Rules:
       }
 
       // ==========================================
-      // Situational Awareness Subsystem Routes (Milestone 09)
+      // Situational Awareness Subsystem Routes
       // ==========================================
       if (url.pathname === '/api/ape/situational/activity' && method === 'POST') {
         const body = (await this.readJsonBody(req)) as any;
@@ -6473,7 +9245,7 @@ Rules:
       }
 
       // ==========================================
-      // Attention and Salience Subsystem Routes (Milestone 10)
+      // Attention and Salience Subsystem Routes
       // ==========================================
       if (url.pathname === '/api/ape/attention/evaluate' && method === 'POST') {
         const body = (await this.readJsonBody(req)) as any;
@@ -6539,7 +9311,7 @@ Rules:
       }
 
       // ==========================================
-      // Working Memory Subsystem Routes (Milestone 11)
+      // Working Memory Subsystem Routes
       // ==========================================
       if (url.pathname === '/api/ape/working-memory/context' && method === 'POST') {
         const body = (await this.readJsonBody(req)) as any;
@@ -6645,7 +9417,7 @@ Rules:
       }
 
       // ==========================================
-      // Multi-System Memory Subsystem Routes (Milestone 12)
+      // Multi-System Memory Subsystem Routes
       // ==========================================
       if (url.pathname === '/api/ape/memory/multi/encode' && method === 'POST') {
         const body = (await this.readJsonBody(req)) as any;
@@ -6715,7 +9487,7 @@ Rules:
       }
 
       // ==========================================
-      // Learning and Adaptation Subsystem Routes (Milestone 13)
+      // Learning and Adaptation Subsystem Routes
       // ==========================================
       if (url.pathname === '/api/ape/learning/experience' && method === 'POST') {
         const body = (await this.readJsonBody(req)) as any;
@@ -6799,7 +9571,7 @@ Rules:
       }
 
       // ==========================================
-      // General Diverse Reasoning Routes (Milestone 14)
+      // General Diverse Reasoning Routes
       // ==========================================
       if (url.pathname === '/api/ape/reasoning/deduce' && method === 'POST') {
         const body = (await this.readJsonBody(req)) as any;
@@ -6900,7 +9672,7 @@ Rules:
       }
 
       // ==========================================
-      // Causal Reasoning Subsystem Routes (Milestone 15)
+      // Causal Reasoning Subsystem Routes
       // ==========================================
       if (url.pathname === '/api/ape/causal/graph' && method === 'POST') {
         const body = (await this.readJsonBody(req)) as any;
@@ -6983,7 +9755,7 @@ Rules:
       }
 
       // ==========================================
-      // Predictive Cognition Subsystem Routes (Milestone 16)
+      // Predictive Cognition Subsystem Routes
       // ==========================================
       if (url.pathname === '/api/ape/predictive/prediction' && method === 'POST') {
         const body = (await this.readJsonBody(req)) as any;
@@ -7068,7 +9840,7 @@ Rules:
       }
 
       // ==========================================
-      // Imagination and Simulation Routes (Milestone 17)
+      // Imagination and Simulation Routes
       // ==========================================
       if (url.pathname === '/api/ape/simulation/scenario' && method === 'POST') {
         const body = (await this.readJsonBody(req)) as any;
@@ -7143,7 +9915,7 @@ Rules:
       }
 
       // ==========================================
-      // Metacognition Subsystem Routes (Milestone 18)
+      // Metacognition Subsystem Routes
       // ==========================================
       if (url.pathname === '/api/ape/metacognition/assess' && method === 'POST') {
         const body = (await this.readJsonBody(req)) as any;
@@ -7242,7 +10014,7 @@ Rules:
       }
 
       // ==========================================
-      // Global Cognitive Integration Routes (Milestone 19)
+      // Global Cognitive Integration Routes
       // ==========================================
       if (url.pathname === '/api/ape/integration/cycle' && method === 'POST') {
         const body = (await this.readJsonBody(req)) as any;
@@ -7278,7 +10050,7 @@ Rules:
       }
 
       // ==========================================
-      // Executive Functions Routes (Milestone 20)
+      // Executive Functions Routes
       // ==========================================
       if (url.pathname === '/api/ape/executive/inhibit' && method === 'POST') {
         const body = (await this.readJsonBody(req)) as any;
@@ -7340,23 +10112,55 @@ Rules:
       }
 
       // ==========================================
-      // Self-Generated Goals Routes (Milestone 21)
+      // Self-Generated Goals Routes
       // ==========================================
       if (url.pathname === '/api/ape/goals/generate' && method === 'POST') {
-        const body = (await this.readJsonBody(req)) as any;
+        const body = ((await this.readJsonBody(req)) || {}) as any;
+        const mot = this.apeService.getMasterState().motivational;
+        const curiosityNeed = mot?.needs?.novelty_curiosity ?? 0.5;
+        const masteryNeed = mot?.needs?.competence_mastery ?? 0.5;
+        const inferredOrigin =
+          body.origin ||
+          (curiosityNeed >= masteryNeed ? 'curiosity' : 'self_improvement');
+        const fallbackTopic =
+          body.interestTopic ||
+          body.curiosityTheme ||
+          body.topic ||
+          body.title ||
+          (typeof body.context === 'string' && body.context !== 'idle_experiment'
+            ? body.context
+            : 'Memory continuity & autonomous reasoning refinement');
+
         let goal;
-        switch (body.origin) {
+        switch (inferredOrigin) {
           case 'interest':
-            goal = this.apeService.generateGoalFromInterest(body);
+            goal = this.apeService.generateGoalFromInterest({
+              ...body,
+              interestTopic: body.interestTopic || fallbackTopic,
+            });
             break;
           case 'curiosity':
-            goal = this.apeService.generateGoalFromCuriosity(body);
+            goal = this.apeService.generateGoalFromCuriosity({
+              ...body,
+              curiosityTheme: body.curiosityTheme || fallbackTopic,
+              epistemicGap:
+                body.epistemicGap ||
+                body.description ||
+                `Investigate open questions around ${fallbackTopic}`,
+            });
             break;
           case 'unresolved_question':
             goal = this.apeService.generateGoalFromUnresolvedQuestion(body);
             break;
           case 'self_improvement':
-            goal = this.apeService.generateGoalFromSelfImprovement(body);
+            goal = this.apeService.generateGoalFromSelfImprovement({
+              ...body,
+              capabilityArea: body.capabilityArea || fallbackTopic,
+              observedGap:
+                body.observedGap ||
+                body.description ||
+                'Strengthen autonomous reasoning and memory precision',
+            });
             break;
           case 'project':
             goal = this.apeService.generateGoalFromProject(body);
@@ -7368,7 +10172,7 @@ Rules:
             goal = this.apeService.generateLongTermAmbition(body);
             break;
           default:
-            throw new Error(`Unsupported goal origin type: ${body.origin}`);
+            throw new Error(`Unsupported goal origin type: ${inferredOrigin}`);
         }
         this.sendJson(res, 201, { success: true, goal });
         return;
@@ -7432,7 +10236,7 @@ Rules:
       }
 
       // ==========================================
-      // Planning and Long-Term Intention Routes (Milestone 22)
+      // Planning and Long-Term Intention Routes
       // ==========================================
       if (url.pathname === '/api/ape/planning/decompose' && method === 'POST') {
         const body = (await this.readJsonBody(req)) as any;
@@ -7543,7 +10347,7 @@ Rules:
       }
 
       // ==========================================
-      // Deliberation and Internal Conflict Routes (Milestone 23)
+      // Deliberation and Internal Conflict Routes
       // ==========================================
       if (url.pathname === '/api/ape/deliberation/conflicts' && method === 'POST') {
         const body = (await this.readJsonBody(req)) as any;
@@ -7583,7 +10387,7 @@ Rules:
       }
 
       // ==========================================
-      // Autonomous Agency Routes (Milestone 24)
+      // Autonomous Agency Routes
       // ==========================================
       if (url.pathname === '/api/ape/autonomous-agency/initiate' && method === 'POST') {
         const body = (await this.readJsonBody(req)) as any;
@@ -7664,9 +10468,30 @@ Rules:
       }
 
       if (url.pathname === '/api/ape/autonomous-agency/run-goal-cycle' && method === 'POST') {
-        const body = (await this.readJsonBody(req)) as any;
-        const cycleResult = await this.apeService.runAutonomousGoalCycle(body.goal);
-        this.sendJson(res, 200, { success: true, ...cycleResult });
+        const body = ((await this.readJsonBody(req)) || {}) as any;
+        let targetGoal = body.goal;
+        if (!targetGoal || !targetGoal.title) {
+          const activeSelfGoals = this.apeService.selfGeneratedGoalEngine
+            .listGoals({ status: 'active' })
+            .sort((a, b) => b.priority - a.priority);
+          if (activeSelfGoals.length > 0) {
+            const top = activeSelfGoals[0]!;
+            targetGoal = { id: top.id, title: top.title, description: top.description };
+          } else {
+            const generated = this.apeService.generateGoalFromCuriosity({
+              curiosityTheme: 'Self-directed knowledge & system synthesis',
+              epistemicGap: 'Evaluate unresolved context and consolidate active knowledge',
+              initialPriority: 0.72,
+            });
+            targetGoal = {
+              id: generated.id,
+              title: generated.title,
+              description: generated.description,
+            };
+          }
+        }
+        const cycleResult = await this.apeService.runAutonomousGoalCycle(targetGoal);
+        this.sendJson(res, 200, { success: true, goal: targetGoal, ...cycleResult });
         return;
       }
 
@@ -7688,7 +10513,7 @@ Rules:
       }
 
       // ==========================================
-      // Emotional Appraisal Routes (Milestone 25)
+      // Emotional Appraisal Routes
       // ==========================================
       if (url.pathname === '/api/ape/appraisal/evaluate-frame' && method === 'POST') {
         const body = (await this.readJsonBody(req)) as any;
@@ -7714,7 +10539,7 @@ Rules:
       }
 
       // ==========================================
-      // Emotional Repertoire Routes (Milestone 26)
+      // Emotional Repertoire Routes
       // ==========================================
       if (url.pathname === '/api/ape/repertoire/state' && method === 'GET') {
         const state = this.apeService.getEmotionalRepertoireState();
@@ -7793,7 +10618,7 @@ Rules:
       }
 
       // ==========================================
-      // Emotional Regulation & Resilience Routes (Milestone 27)
+      // Emotional Regulation & Resilience Routes
       // ==========================================
       if (url.pathname === '/api/ape/regulation/escalation-risk' && method === 'GET') {
         const escalationRisk = this.apeService.assessEmotionalEscalationRisk();
@@ -7869,7 +10694,7 @@ Rules:
       }
 
       // ==========================================
-      // Needs, Drives and Homeostasis Routes (Milestone 28)
+      // Needs, Drives and Homeostasis Routes
       // ==========================================
       if (url.pathname === '/api/ape/homeostasis/needs' && method === 'GET') {
         const needs = this.apeService.getPrioritizedNeeds();
@@ -7926,7 +10751,7 @@ Rules:
       }
 
       // ==========================================
-      // Intrinsic and Extrinsic Motivation Routes (Milestone 29)
+      // Intrinsic and Extrinsic Motivation Routes
       // ==========================================
       if (url.pathname === '/api/ape/motivation/activities' && method === 'GET') {
         const orientation = url.searchParams.get('orientation') as any;
@@ -8013,7 +10838,7 @@ Rules:
       }
 
       // ==========================================
-      // Curiosity and Exploration Routes (Milestone 30)
+      // Curiosity and Exploration Routes
       // ==========================================
       if (url.pathname === '/api/ape/curiosity/interests' && method === 'GET') {
         const limit = url.searchParams.get('limit')
@@ -8129,7 +10954,7 @@ Rules:
       }
 
       // ==========================================
-      // Reward Learning Routes (Milestone 31)
+      // Reward Learning Routes
       // ==========================================
       if (url.pathname === '/api/ape/reward/strategies' && method === 'GET') {
         const domain = url.searchParams.get('domain') || undefined;
@@ -8225,7 +11050,7 @@ Rules:
       }
 
       // ==========================================
-      // Habits and Routines Routes (Milestone 32)
+      // Habits and Routines Routes
       // ==========================================
       if (url.pathname === '/api/ape/habits/list' && method === 'GET') {
         const domain = url.searchParams.get('domain') || undefined;
@@ -8315,7 +11140,7 @@ Rules:
       }
 
       // ==========================================
-      // Temperament and Personality Routes (Milestone 33)
+      // Temperament and Personality Routes
       // ==========================================
       if (url.pathname === '/api/ape/temperament/profile' && method === 'GET') {
         const profile = this.apeService.getTemperamentProfile();
@@ -8366,7 +11191,7 @@ Rules:
       }
 
       // ==========================================
-      // Values and Moral Cognition Routes (Milestone 34)
+      // Values and Moral Cognition Routes
       // ==========================================
       if (url.pathname === '/api/ape/moral/principles' && method === 'GET') {
         const category = url.searchParams.get('category') as any;
@@ -8455,7 +11280,7 @@ Rules:
       }
 
       // ==========================================
-      // Milestone 35: Self-Evaluation and Self-Efficacy Routes
+      // Self-Evaluation and Self-Efficacy Routes
       // ==========================================
       if (url.pathname === '/api/ape/efficacy/competences' && method === 'GET') {
         const competences = this.apeService.listDomainCompetences();
@@ -8543,7 +11368,7 @@ Rules:
       }
 
       // ==========================================
-      // Milestone 36: Long-Term Psychological Development Routes
+      // Long-Term Psychological Development Routes
       // ==========================================
       if (url.pathname === '/api/ape/development-longterm/overview' && method === 'GET') {
         const overview = this.apeService.getDevelopmentOverview();
@@ -8588,7 +11413,7 @@ Rules:
       }
 
       // ==========================================
-      // Milestone 37: Theory of Mind Routes
+      // Theory of Mind Routes
       // ==========================================
       if (url.pathname === '/api/ape/tom/agents' && method === 'GET') {
         const agents = this.apeService.listAgentMentalModels();
@@ -8667,7 +11492,7 @@ Rules:
       }
 
       // ==========================================
-      // Milestone 38: Empathy and Perspective-Taking Routes
+      // Empathy and Perspective-Taking Routes
       // ==========================================
       if (url.pathname === '/api/ape/empathy/infer-experience' && method === 'POST') {
         const body = (await this.readJsonBody(req)) as any;
@@ -8749,7 +11574,7 @@ Rules:
       }
 
       // ==========================================
-      // Milestone 39: Social Emotions Routes
+      // Social Emotions Routes
       // ==========================================
       if (url.pathname === '/api/ape/social-emotions/process-interaction' && method === 'POST') {
         const body = (await this.readJsonBody(req)) as any;
@@ -8807,7 +11632,7 @@ Rules:
       }
 
       // ==========================================
-      // Social Communication & Pragmatics Routes (Milestone 40)
+      // Social Communication & Pragmatics Routes
       // ==========================================
       if (url.pathname === '/api/ape/pragmatics/analyze' && method === 'POST') {
         const body = (await this.readJsonBody(req)) as any;
@@ -8908,7 +11733,7 @@ Rules:
       }
 
       // ==========================================
-      // Relationships & Attachment Routes (Milestone 41)
+      // Relationships & Attachment Routes
       // ==========================================
       if (url.pathname === '/api/ape/relationships/bond' && method === 'GET') {
         const personId = url.searchParams.get('personId') || 'proof';
@@ -8990,7 +11815,7 @@ Rules:
       }
 
       // ==========================================
-      // Social Learning & Culture Routes (Milestone 42)
+      // Social Learning & Culture Routes
       // ==========================================
       if (url.pathname === '/api/ape/culture/observe' && method === 'POST') {
         const body = (await this.readJsonBody(req)) as any;
@@ -9067,7 +11892,7 @@ Rules:
       }
 
       // ==========================================
-      // Stable Expressive Identity Routes (Milestone 43)
+      // Stable Expressive Identity Routes
       // ==========================================
       if (url.pathname === '/api/ape/expressive-identity/profile' && method === 'GET') {
         const profile = await this.apeService.getExpressiveVoiceProfile();
@@ -9136,7 +11961,7 @@ Rules:
       }
 
       // ==========================================
-      // Creativity & Innovation Routes (Milestone 44)
+      // Creativity & Innovation Routes
       // ==========================================
       if (url.pathname === '/api/ape/creativity/generate-idea' && method === 'POST') {
         const body = (await this.readJsonBody(req)) as any;
@@ -9222,7 +12047,7 @@ Rules:
       }
 
       // ==========================================
-      // Play, Humour & Aesthetic Preferences Routes (Milestone 45)
+      // Play, Humour & Aesthetic Preferences Routes
       // ==========================================
       if (url.pathname === '/api/ape/recreation/activity' && method === 'POST') {
         const body = (await this.readJsonBody(req)) as any;
@@ -9306,7 +12131,7 @@ Rules:
       }
 
       // ==========================================
-      // Offline Cognitive Activity & Consolidation Routes (Milestone 46)
+      // Offline Cognitive Activity & Consolidation Routes
       // ==========================================
       if (url.pathname === '/api/ape/offline/activity' && method === 'POST') {
         const body = (await this.readJsonBody(req)) as any;
@@ -9417,7 +12242,7 @@ Rules:
       }
 
       // ==========================================
-      // Ethical Boundaries & Security Routes (Milestone 47)
+      // Ethical Boundaries & Security Routes
       // ==========================================
       if (url.pathname === '/api/ape/security/authorize' && method === 'POST') {
         const body = (await this.readJsonBody(req)) as any;
@@ -9498,7 +12323,7 @@ Rules:
       }
 
       // ==========================================
-      // Longitudinal Evaluation Routes (Milestone 48)
+      // Longitudinal Evaluation Routes
       // ==========================================
       if (url.pathname === '/api/ape/evaluation/run' && method === 'POST') {
         const body = (await this.readJsonBody(req).catch(() => ({}))) as any;
@@ -9544,7 +12369,7 @@ Rules:
       }
 
       // ==========================================
-      // Functional Consciousness & Personhood Routes (Milestone 49)
+      // Functional Consciousness & Personhood Routes
       // ==========================================
       if (url.pathname === '/api/ape/consciousness/snapshot' && method === 'GET') {
         const snapshot = this.apeService.getConsciousnessSnapshot();
@@ -9692,216 +12517,6 @@ Rules:
       }
 
       // ==========================================
-      // Digital Agency Subsystem Routes
-      // ==========================================
-      if (url.pathname === '/api/agency/tasks' && method === 'GET') {
-        const status = url.searchParams.get('status') as any;
-        const tasks = this.intentTaskManager.listTasks(status || undefined);
-        this.sendJson(res, 200, tasks);
-        return;
-      }
-
-      if (url.pathname === '/api/agency/tasks' && method === 'POST') {
-        const body = (await this.readJsonBody(req)) as any;
-        const task = this.intentTaskManager.createTask(body);
-        this.sendJson(res, 201, task);
-        return;
-      }
-
-      if (url.pathname.startsWith('/api/agency/tasks/') && method === 'GET') {
-        const taskId = url.pathname.replace('/api/agency/tasks/', '');
-        const details = this.intentTaskManager.getTaskDetails(taskId);
-        if (!details) {
-          this.sendJson(res, 404, { error: 'Task not found' });
-          return;
-        }
-        this.sendJson(res, 200, details);
-        return;
-      }
-
-      if (url.pathname === '/api/agency/intent' && method === 'POST') {
-        const body = (await this.readJsonBody(req)) as {
-          objective: string;
-          initiator?: 'user' | 'arle';
-        };
-        const result = await this.submitAgencyObjective(body.objective, body.initiator || 'user');
-        this.sendJson(res, 200, result);
-        return;
-      }
-
-      if (
-        url.pathname.startsWith('/api/agency/tasks/') &&
-        url.pathname.endsWith('/execute') &&
-        method === 'POST'
-      ) {
-        const taskId = url.pathname.replace('/api/agency/tasks/', '').replace('/execute', '');
-        const result = await this.executeAgencyTask(taskId);
-        this.sendJson(res, 200, result);
-        return;
-      }
-
-      if (
-        url.pathname.startsWith('/api/agency/tasks/') &&
-        url.pathname.endsWith('/cancel') &&
-        method === 'POST'
-      ) {
-        const taskId = url.pathname.replace('/api/agency/tasks/', '').replace('/cancel', '');
-        const task = this.intentTaskManager.cancelTask(taskId);
-        this.sendJson(res, 200, task);
-        return;
-      }
-
-      if (url.pathname === '/api/agency/emergency-shutdown' && method === 'POST') {
-        const body = (await this.readJsonBody(req).catch(() => ({}))) as { reason?: string };
-        const shutdownReason = body?.reason || 'API emergency shutdown';
-
-        // 1. Immediately activate emergency shutdown in ActionPermissionController
-        this.permissionController.emergencyShutdown(shutdownReason);
-
-        // 2. Stop autonomous proactive cycle & agent loop
-        if (this.autonomousAgency) {
-          try {
-            this.autonomousAgency.stopLoop();
-            this.autonomousAgency.setEnabled(false);
-          } catch (loopErr) {
-            this.logger.error('Error stopping autonomous loop during shutdown', loopErr);
-          }
-        }
-
-        // 3. Cancel all pending, authorized, and running agency tasks
-        const activeTasks = [
-          ...this.intentTaskManager.listTasks('running'),
-          ...this.intentTaskManager.listTasks('authorized'),
-          ...this.intentTaskManager.listTasks('awaiting_authorization'),
-          ...this.intentTaskManager.listTasks('proposed'),
-        ];
-        for (const t of activeTasks) {
-          try {
-            this.intentTaskManager.cancelTask(t.id);
-          } catch {}
-        }
-
-        // 4. Cancel active inference streams
-        for (const [, controller] of this.activeStreams.entries()) {
-          try {
-            controller.abort();
-          } catch {}
-        }
-        this.activeStreams.clear();
-
-        // 5. Record audit log event
-        try {
-          await this.activityRepo.create({
-            title: 'EMERGENCY_SHUTDOWN',
-            objective: `Emergency agency shutdown triggered. Reason: ${shutdownReason}`,
-            status: 'cancelled',
-            origin: 'arle_initiated',
-            metadata: {
-              reason: shutdownReason,
-              timestamp: new Date().toISOString(),
-              cancelledTasksCount: activeTasks.length,
-            },
-          });
-        } catch (auditErr) {
-          this.logger.error('Failed to record emergency shutdown audit event', auditErr);
-        }
-
-        this.logger.warn(`Emergency agency shutdown executed via API. Reason: ${shutdownReason}`);
-        this.sendJson(res, 200, {
-          success: true,
-          shutdown: true,
-          policy: this.permissionController.getPolicy(),
-          cancelledTasksCount: activeTasks.length,
-          reason: shutdownReason,
-        });
-        return;
-      }
-
-      if (url.pathname === '/api/agency/reactivate-autonomy' && method === 'POST') {
-        const body = (await this.readJsonBody(req).catch(() => ({}))) as { confirmation?: string };
-        const confirmation = body?.confirmation || '';
-        const reactivateRes = this.permissionController.reactivateAutonomy(confirmation);
-
-        if (!reactivateRes.success) {
-          this.sendJson(res, 403, {
-            success: false,
-            error: reactivateRes.message,
-          });
-          return;
-        }
-
-        // Re-enable autonomous agency loop
-        if (this.autonomousAgency) {
-          this.autonomousAgency.setEnabled(true);
-          this.autonomousAgency.startLoop();
-        }
-
-        try {
-          await this.activityRepo.create({
-            title: 'AUTONOMY_REACTIVATED',
-            objective:
-              'Autonomous digital agency has been explicitly reactivated after emergency shutdown.',
-            status: 'completed',
-            origin: 'user_assigned',
-            metadata: {
-              timestamp: new Date().toISOString(),
-            },
-          });
-        } catch (auditErr) {
-          this.logger.error('Failed to record autonomy reactivation audit event', auditErr);
-        }
-
-        this.logger.info('Autonomous agency reactivated successfully.');
-        this.sendJson(res, 200, {
-          success: true,
-          message: reactivateRes.message,
-          policy: this.permissionController.getPolicy(),
-        });
-        return;
-      }
-
-      if (url.pathname === '/api/agency/permissions/history' && method === 'GET') {
-        const history = this.permissionController.getAuthorizationHistory();
-        this.sendJson(res, 200, history);
-        return;
-      }
-
-      if (url.pathname === '/api/agency/status' && method === 'GET') {
-        const policy = this.permissionController.getPolicy();
-        const runningTasks = this.intentTaskManager.listTasks('running');
-        const emergencyInfo = this.permissionController.getEmergencyShutdownInfo();
-        this.sendJson(res, 200, {
-          autonomousExecutionEnabled: policy.autonomousExecutionEnabled,
-          isEmergencyShutdown: emergencyInfo.active,
-          emergencyShutdownReason: emergencyInfo.reason,
-          emergencyShutdownTimestamp: emergencyInfo.timestamp,
-          activeTasks: runningTasks,
-          runningCount: runningTasks.length,
-        });
-        return;
-      }
-
-      if (url.pathname === '/api/audit' && method === 'GET') {
-        const limit = url.searchParams.get('limit')
-          ? parseInt(url.searchParams.get('limit')!, 10)
-          : 50;
-        const events = this.auditRepo.list(limit);
-        this.sendJson(res, 200, { events });
-        return;
-      }
-
-      if (url.pathname === '/api/agency/policy' && method === 'GET') {
-        this.sendJson(res, 200, this.permissionController.getPolicy());
-        return;
-      }
-
-      if (url.pathname === '/api/agency/policy' && (method === 'POST' || method === 'PATCH')) {
-        const body = (await this.readJsonBody(req)) as any;
-        this.permissionController.updatePolicy(body);
-        this.sendJson(res, 200, this.permissionController.getPolicy());
-        return;
-      }
-
       this.sendJson(res, 404, { error: 'Not found' });
     } catch (err: any) {
       this.logger.error(`Error handling ${method} ${url.pathname}`, err);
@@ -9959,7 +12574,7 @@ Rules:
         receivedBytes += chunk.length;
         if (receivedBytes > MAX_BODY_SIZE) {
           req.destroy(new Error('Payload too large'));
-          reject(new Error('Payload exceeds maximum allowed size of 250MB'));
+          reject(new Error('Payload exceeds maximum allowed size of 32MB'));
           return;
         }
         body += chunk;
@@ -9986,7 +12601,7 @@ Rules:
         receivedBytes += chunk.length;
         if (receivedBytes > MAX_BODY_SIZE) {
           req.destroy(new Error('Payload too large'));
-          reject(new Error('Payload exceeds maximum allowed size of 250MB'));
+          reject(new Error('Payload exceeds maximum allowed size of 32MB'));
           return;
         }
         body += chunk;

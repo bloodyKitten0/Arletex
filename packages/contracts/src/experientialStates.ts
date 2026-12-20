@@ -69,6 +69,7 @@ export const ExperientialStateDefinitionSchema = z.object({
   lifecycle: z.string(),
   defaultValence: z.number().min(-1.0).max(1.0).default(0.0),
   defaultArousal: z.number().min(0.0).max(1.0).default(0.5),
+  defaultDominance: z.number().min(0.0).max(1.0).optional(),
 });
 export type ExperientialStateDefinition = z.infer<typeof ExperientialStateDefinitionSchema>;
 

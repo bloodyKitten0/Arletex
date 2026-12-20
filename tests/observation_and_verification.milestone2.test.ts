@@ -23,9 +23,9 @@ import {
   rootLogger,
 } from '@arletex/core';
 import { ExecutionStatusSchema, ActionProposal, AgencyObservation } from '@arletex/contracts';
-import { AutonomousAgencyService } from '../apps/desktop/src/backend/autonomousAgencyService.js';
-import { ScreenReadingService } from '../apps/desktop/src/backend/screenReadingService.js';
-import { DeviceAgencyService } from '../apps/desktop/src/backend/deviceAgencyService.js';
+import { AutonomousAgencyService } from '../apps/desktop/src/backend/services/autonomousAgencyService.js';
+import { ScreenReadingService } from '../apps/desktop/src/backend/perception/screenReadingService.js';
+import { DeviceAgencyService } from '../apps/desktop/src/backend/services/deviceAgencyService.js';
 
 describe('Milestone 2 — Observation and Verification (Priority II)', () => {
   let tempDir: string;

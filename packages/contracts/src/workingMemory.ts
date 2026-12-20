@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 // ==========================================
-// Milestone 11: Working Memory Contracts
+// Working Memory Contracts
 // Objective: Establish temporary cognitive information management.
 // Acceptance criteria: Arle must retain and manipulate relevant information
 // during complex tasks without depending exclusively on an increasingly large prompt.

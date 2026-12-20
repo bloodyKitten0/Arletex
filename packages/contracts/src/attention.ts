@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 // ==========================================
-// Milestone 10: Attention and Salience Contracts
+// Attention and Salience Contracts
 // Objective: Establish selective attention.
 // Acceptance criteria: Arle must select relevant information according to her current state,
 // goals, interests, and environment rather than indiscriminately processing everything.

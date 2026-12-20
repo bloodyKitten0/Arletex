@@ -34,7 +34,22 @@ if [ -n "$MODEL_TIER" ]; then
   esac
 fi
 
-MODEL_PATH="${DEFAULT_MODEL:-${ARLETEX_MODEL_PATH:-${HOME}/models/qwen-heretic/Qwen3.5-9B-Heretic-Q4_K_M.gguf}}"
+MODEL_PATH=""
+if [ -n "${ARLETEX_MODEL_PATH:-}" ]; then
+  if [[ "${ARLETEX_MODEL_PATH}" = /* ]]; then
+    MODEL_PATH="${ARLETEX_MODEL_PATH}"
+  else
+    MODEL_PATH="$PROJECT_DIR/${ARLETEX_MODEL_PATH}"
+  fi
+  MODEL_NAME="Arle Cognitive Model ($(basename "$MODEL_PATH"))"
+elif [ -n "$DEFAULT_MODEL" ]; then
+  MODEL_PATH="$DEFAULT_MODEL"
+elif [ -f "$PROJECT_DIR/models/Arle-9B-Q4_K_M.gguf" ]; then
+  MODEL_PATH="$PROJECT_DIR/models/Arle-9B-Q4_K_M.gguf"
+  MODEL_NAME="Arle-9B-Q4_K_M (Fine-Tuned)"
+else
+  MODEL_PATH="${HOME}/models/qwen-heretic/Qwen3.5-9B-Heretic-Q4_K_M.gguf"
+fi
 
 for arg in "$@"; do
   case "$arg" in

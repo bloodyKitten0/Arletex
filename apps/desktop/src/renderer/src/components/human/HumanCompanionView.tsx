@@ -3,8 +3,6 @@ import {
   Conversation,
   CreateMemoryInput,
   Message,
-  KnowledgeDocument,
-  LearnProgressChunk,
 } from '@arletex/contracts';
 import {
   Volume2,
@@ -22,15 +20,15 @@ import {
   Mic,
   Loader2,
   GraduationCap,
-  BookOpen,
-  CheckCircle2,
   Zap,
   Cpu,
   Brain,
 } from 'lucide-react';
 import { splitIntoSpeechChunks, playSpeechQueue, stopCurrentAudio } from '../../utils/mediaUtils';
+import { VoicePresenceController } from '../../utils/voicePresence';
 import { GenerationStats } from '../../types';
 import { MarkdownContent } from '../chat/MarkdownContent';
+import { LearnTopicModal } from '../shared/LearnTopicModal';
 
 interface HumanCompanionViewProps {
   conversation: Conversation | null;
@@ -90,108 +88,18 @@ export const HumanCompanionView: React.FC<HumanCompanionViewProps> = ({
   const [recordingDuration, setRecordingDuration] = useState(0);
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [micNotice, setMicNotice] = useState<string | null>(null);
+  const [handsFreeEnabled, setHandsFreeEnabled] = useState(false);
+  const [isUserSpeakingVad, setIsUserSpeakingVad] = useState(false);
+  const voicePresenceRef = useRef<VoicePresenceController | null>(null);
+  const isGeneratingRef = useRef(isGenerating);
+  const speakingMessageIdRef = useRef<string | null>(speakingMessageId);
+  const onSendMessageRef = useRef(onSendMessage);
+  isGeneratingRef.current = isGenerating;
+  speakingMessageIdRef.current = speakingMessageId;
+  onSendMessageRef.current = onSendMessage;
 
   // Teach Arle & Learning Hub State
   const [showTeachModal, setShowTeachModal] = useState(false);
-  const [learnTopicInput, setLearnTopicInput] = useState('');
-  const [learnDomainInput, setLearnDomainInput] = useState('general');
-  const [learnContentInput, setLearnContentInput] = useState('');
-  const [isLearning, setIsLearning] = useState(false);
-  const [learnProgress, setLearnProgress] = useState<LearnProgressChunk | null>(null);
-  const [learnResult, setLearnResult] = useState<{
-    success: boolean;
-    chunksCount?: number;
-    error?: string;
-  } | null>(null);
-  const [recentDocuments, setRecentDocuments] = useState<KnowledgeDocument[]>([]);
-
-  const fetchRecentDocuments = useCallback(async () => {
-    try {
-      const res = await fetch('http://127.0.0.1:39281/api/knowledge/documents');
-      if (res.ok) {
-        const data = await res.json();
-        if (data.documents && Array.isArray(data.documents)) {
-          setRecentDocuments(data.documents.slice(0, 10));
-        }
-      }
-    } catch {}
-  }, []);
-
-  useEffect(() => {
-    if (!window.arletexApi?.onLearnProgress) return;
-    const unsub = window.arletexApi.onLearnProgress((progress) => {
-      setLearnProgress(progress);
-    });
-    return () => unsub();
-  }, []);
-
-  const handleStartLearning = async () => {
-    const topic = learnTopicInput.trim();
-    if (!topic || isLearning) return;
-    setIsLearning(true);
-    setLearnResult(null);
-    setLearnProgress({
-      topic,
-      stage: 'analyzing',
-      progress: 10,
-      message: `Analyzing topic "${topic}" and mapping semantic domain...`,
-    });
-
-    try {
-      if (window.arletexApi?.learnTopic) {
-        const res = await window.arletexApi.learnTopic({
-          topic,
-          domain: learnDomainInput,
-          content: learnContentInput.trim() || undefined,
-          depth: 'phd',
-          autonomousWebResearch: true,
-        });
-        if (res.success && res.data) {
-          setLearnResult({
-            success: true,
-            chunksCount: res.data.chunksCount || 1,
-          });
-        } else {
-          setLearnResult({
-            success: false,
-            error: !res.success ? res.error : 'Failed to assimilate knowledge',
-          });
-        }
-      } else {
-        const res = await fetch('http://127.0.0.1:39281/api/knowledge/learn', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            topic,
-            domain: learnDomainInput,
-            content: learnContentInput.trim() || undefined,
-            depth: 'phd',
-            autonomousWebResearch: true,
-          }),
-        });
-        const data = await res.json();
-        if (res.ok && data.success) {
-          setLearnResult({
-            success: true,
-            chunksCount: data.chunksCount || 1,
-          });
-        } else {
-          setLearnResult({
-            success: false,
-            error: data.error || 'Learning error',
-          });
-        }
-      }
-    } catch (err: any) {
-      setLearnResult({
-        success: false,
-        error: err.message || 'Connection error',
-      });
-    } finally {
-      setIsLearning(false);
-      void fetchRecentDocuments();
-    }
-  };
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -200,16 +108,67 @@ export const HumanCompanionView: React.FC<HumanCompanionViewProps> = ({
   const audioChunksRef = useRef<Blob[]>([]);
   const recordingTimerRef = useRef<NodeJS.Timeout | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
+  const noticeTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const prevIsGeneratingRef = useRef(isGenerating);
+  const lastAutoSpokenIdRef = useRef<string | null>(null);
 
-  // Clean up recording tracks & timer on unmount
+  const scheduleNoticeClear = useCallback((fn: () => void, ms: number) => {
+    const id = setTimeout(() => {
+      noticeTimersRef.current = noticeTimersRef.current.filter((t) => t !== id);
+      fn();
+    }, ms);
+    noticeTimersRef.current.push(id);
+  }, []);
+
+  // Clean up recording tracks & timers on unmount
   useEffect(() => {
     return () => {
       if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
       if (mediaStreamRef.current) {
         mediaStreamRef.current.getTracks().forEach((track) => track.stop());
       }
+      noticeTimersRef.current.forEach((t) => clearTimeout(t));
+      noticeTimersRef.current = [];
+      if (voicePresenceRef.current) {
+        voicePresenceRef.current.stop();
+        voicePresenceRef.current = null;
+      }
     };
   }, []);
+
+  const handleToggleHandsFree = async () => {
+    if (handsFreeEnabled) {
+      voicePresenceRef.current?.stop();
+      voicePresenceRef.current = null;
+      setHandsFreeEnabled(false);
+      setIsUserSpeakingVad(false);
+      return;
+    }
+
+    const controller = new VoicePresenceController({
+      isAssistantActive: () => Boolean(isGeneratingRef.current || speakingMessageIdRef.current),
+      onBargeIn: () => {
+        setSpeakingMessageId(null);
+      },
+      onSpeechStateChange: (speaking) => {
+        setIsUserSpeakingVad(speaking);
+      },
+      onTranscript: (text) => {
+        if (text.trim()) {
+          onSendMessageRef.current(text.trim());
+        }
+      },
+      onNotice: (msg) => {
+        setMicNotice(msg);
+        scheduleNoticeClear(() => setMicNotice(null), 4500);
+      },
+    });
+    const started = await controller.start();
+    if (started) {
+      voicePresenceRef.current = controller;
+      setHandsFreeEnabled(true);
+    }
+  };
 
   // Auto-scroll to bottom
   const scrollToBottom = useCallback(() => {
@@ -220,22 +179,17 @@ export const HumanCompanionView: React.FC<HumanCompanionViewProps> = ({
     scrollToBottom();
   }, [messages, streamingText, scrollToBottom]);
 
-  // Fetch live psychological state from local backend
+  // Fetch live psychological state from local backend via authenticated IPC
   useEffect(() => {
     const fetchApeState = async () => {
       try {
-        const ports = [39281, 3000];
-        for (const port of ports) {
-          try {
-            const res = await fetch(`http://127.0.0.1:${port}/api/ape/state`);
-            if (res.ok) {
-              const data = await res.json();
-              const mood = data.affective?.currentMood || 'Attuned';
-              const capitalized = mood.charAt(0).toUpperCase() + mood.slice(1);
-              setActiveMood(capitalized);
-              return;
-            }
-          } catch {}
+        if (window.arletexApi?.getApeState) {
+          const res = await window.arletexApi.getApeState();
+          if (res?.success && res.data) {
+            const mood = (res.data as any).affective?.currentMood || 'Attuned';
+            const capitalized = mood.charAt(0).toUpperCase() + mood.slice(1);
+            setActiveMood(capitalized);
+          }
         }
       } catch {}
     };
@@ -253,22 +207,57 @@ export const HumanCompanionView: React.FC<HumanCompanionViewProps> = ({
       return;
     }
     stopCurrentAudio();
+    setMicNotice(null);
     setSpeakingMessageId(msgId);
     const chunks = splitIntoSpeechChunks(text);
     const synthFn = async (chunkText: string, tone?: string, leadPaddingMs?: number) => {
-      if (!window.arletexApi?.synthesizeSpeech) return { audioBase64: null };
+      if (!window.arletexApi?.synthesizeSpeech) {
+        setMicNotice('Speech synthesis IPC is unavailable in this session.');
+        return { audioBase64: null };
+      }
       const res = await window.arletexApi.synthesizeSpeech(
         chunkText,
         undefined,
         tone,
         leadPaddingMs,
       );
-      return { audioBase64: res.success && res.data ? res.data.audioBase64 : null };
+      if (res.success && res.data) {
+        if (!res.data.audioBase64 && (res.data.notice || res.data.error)) {
+          setMicNotice(res.data.notice || res.data.error || 'Voice playback unavailable.');
+          scheduleNoticeClear(() => setMicNotice(null), 4500);
+        }
+        return { audioBase64: res.data.audioBase64 || null };
+      }
+      setMicNotice((!res.success ? res.error : undefined) || 'Voice playback timed out or failed.');
+      scheduleNoticeClear(() => setMicNotice(null), 4500);
+      return { audioBase64: null };
     };
-    void playSpeechQueue(chunks, synthFn, () => {
-      setSpeakingMessageId(null);
-    });
+    void playSpeechQueue(
+      chunks,
+      synthFn,
+      () => {
+        setSpeakingMessageId(null);
+      },
+      (err: any) => {
+        setSpeakingMessageId(null);
+        setMicNotice(err?.message || 'Speech playback failed.');
+        scheduleNoticeClear(() => setMicNotice(null), 4500);
+      },
+    );
   };
+
+  // Auto-speak newly completed assistant messages when voiceEnabled is on
+  useEffect(() => {
+    const wasGenerating = prevIsGeneratingRef.current;
+    prevIsGeneratingRef.current = isGenerating;
+    if (wasGenerating && !isGenerating && voiceEnabled) {
+      const lastMsg = [...messages].reverse().find((m) => m.role === 'assistant');
+      if (lastMsg && lastMsg.content?.trim() && lastAutoSpokenIdRef.current !== lastMsg.id) {
+        lastAutoSpokenIdRef.current = lastMsg.id;
+        handleSpeak(lastMsg.content, lastMsg.id);
+      }
+    }
+  }, [isGenerating, messages, voiceEnabled]);
 
   // Send message
   const handleSend = () => {
@@ -300,6 +289,7 @@ export const HumanCompanionView: React.FC<HumanCompanionViewProps> = ({
       };
       reader.readAsDataURL(file);
     }
+    e.target.value = '';
   };
 
   // Microphone audio recording & Whisper transcription
@@ -359,6 +349,17 @@ export const HumanCompanionView: React.FC<HumanCompanionViewProps> = ({
                 if (res.data?.transcript?.trim()) {
                   const transcribed = res.data.transcript.trim();
                   setInputText((prev) => (prev ? `${prev} ${transcribed}` : transcribed));
+                } else if (
+                  res.data?.status === 'unavailable' ||
+                  res.data?.notice ||
+                  res.data?.error
+                ) {
+                  setMicNotice(
+                    res.data.notice ||
+                      res.data.error ||
+                      'Whisper speech transcription service is unavailable.',
+                  );
+                  setTimeout(() => setMicNotice(null), 4500);
                 } else {
                   setMicNotice('No speech detected by Whisper.');
                   setTimeout(() => setMicNotice(null), 3000);
@@ -559,7 +560,46 @@ export const HumanCompanionView: React.FC<HumanCompanionViewProps> = ({
           {/* Minimal Controls */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <button
-              onClick={() => setVoiceEnabled(!voiceEnabled)}
+              onClick={() => void handleToggleHandsFree()}
+              title={
+                handsFreeEnabled
+                  ? 'Hands-free voice presence active (barge-in enabled)'
+                  : 'Enable hands-free voice listening with barge-in'
+              }
+              style={{
+                padding: '8px 12px',
+                borderRadius: '8px',
+                color: handsFreeEnabled
+                  ? isUserSpeakingVad
+                    ? '#10b981'
+                    : 'var(--human-accent-sage)'
+                  : 'var(--human-text-muted)',
+                backgroundColor: handsFreeEnabled ? 'rgba(129, 178, 154, 0.14)' : 'transparent',
+                border: handsFreeEnabled
+                  ? '1px solid rgba(129, 178, 154, 0.35)'
+                  : '1px solid transparent',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                fontSize: '12px',
+                fontWeight: 500,
+              }}
+            >
+              <Mic size={15} />
+              <span>{handsFreeEnabled ? (isUserSpeakingVad ? 'Listening…' : 'Hands-Free') : 'Hands-Free'}</span>
+            </button>
+
+            <button
+              onClick={() => {
+                setVoiceEnabled((prev) => {
+                  const next = !prev;
+                  if (!next) {
+                    stopCurrentAudio();
+                    setSpeakingMessageId(null);
+                  }
+                  return next;
+                });
+              }}
               title={voiceEnabled ? 'Voice output enabled' : 'Voice output muted'}
               style={{
                 padding: '8px 12px',
@@ -1229,10 +1269,7 @@ export const HumanCompanionView: React.FC<HumanCompanionViewProps> = ({
             {/* Teach Arle Knowledge Hub Button */}
             <button
               type="button"
-              onClick={() => {
-                setShowTeachModal(true);
-                void fetchRecentDocuments();
-              }}
+              onClick={() => setShowTeachModal(true)}
               title="Teach Arle: Impart knowledge, papers, or topics directly"
               style={{
                 color: 'var(--human-accent-warm)',
@@ -1435,698 +1472,13 @@ export const HumanCompanionView: React.FC<HumanCompanionViewProps> = ({
         </div>
       )}
 
-      {/* Teach Arle Knowledge Hub Modal */}
-      {showTeachModal && (
-        <div
-          className="human-fade-in"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 100,
-            backgroundColor: 'rgba(0, 0, 0, 0.72)',
-            backdropFilter: 'blur(8px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '24px',
-          }}
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !isLearning) {
-              setShowTeachModal(false);
-              setLearnResult(null);
-            }
-          }}
-        >
-          <div
-            style={{
-              width: '580px',
-              maxWidth: '96vw',
-              maxHeight: '90vh',
-              overflowY: 'auto',
-              backgroundColor: 'var(--human-bg-elevated)',
-              border: '1px solid var(--human-border-warm)',
-              borderRadius: '20px',
-              padding: '28px 32px',
-              boxShadow: '0 24px 64px rgba(0, 0, 0, 0.65)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '20px',
-            }}
-          >
-            {/* Modal Header */}
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'flex-start',
-                justifyContent: 'space-between',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <div
-                  style={{
-                    width: '36px',
-                    height: '36px',
-                    borderRadius: '10px',
-                    backgroundColor: 'rgba(224, 122, 95, 0.15)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: 'var(--human-accent-warm)',
-                  }}
-                >
-                  <GraduationCap size={20} />
-                </div>
-                <div>
-                  <h3
-                    style={{
-                      fontSize: '17px',
-                      fontWeight: 600,
-                      color: 'var(--human-text-primary)',
-                      marginBottom: '3px',
-                      letterSpacing: '-0.2px',
-                    }}
-                  >
-                    Teach Arle
-                  </h3>
-                  <div style={{ fontSize: '12px', color: 'var(--human-text-secondary)' }}>
-                    Impart new concepts, papers, or domains directly into permanent semantic memory
-                  </div>
-                </div>
-              </div>
-              {!isLearning && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowTeachModal(false);
-                    setLearnResult(null);
-                  }}
-                  style={{
-                    color: 'var(--human-text-muted)',
-                    padding: '6px',
-                    borderRadius: '8px',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <X size={16} />
-                </button>
-              )}
-            </div>
-
-            {/* Modal Content: Learning In Progress */}
-            {isLearning && (
-              <div
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '18px',
-                  padding: '12px 0',
-                }}
-              >
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                  }}
-                >
-                  <span
-                    style={{
-                      fontSize: '14px',
-                      fontWeight: 600,
-                      color: 'var(--human-text-primary)',
-                    }}
-                  >
-                    Assimilating "{learnTopicInput}"
-                  </span>
-                  <span
-                    style={{
-                      fontSize: '14px',
-                      fontWeight: 700,
-                      color: 'var(--human-accent-warm)',
-                    }}
-                  >
-                    {learnProgress?.progress || 10}%
-                  </span>
-                </div>
-
-                {/* Animated Multi-Stage Progress Bar */}
-                <div
-                  style={{
-                    width: '100%',
-                    height: '10px',
-                    borderRadius: '5px',
-                    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-                    overflow: 'hidden',
-                  }}
-                >
-                  <div
-                    className="learning-shimmer"
-                    style={{
-                      width: `${learnProgress?.progress || 10}%`,
-                      height: '100%',
-                      borderRadius: '5px',
-                      transition: 'width 0.4s ease',
-                    }}
-                  />
-                </div>
-
-                {/* Progress Status Message */}
-                <div
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '6px',
-                    fontSize: '12px',
-                    color: 'var(--human-accent-warm)',
-                    backgroundColor: 'rgba(224, 122, 95, 0.08)',
-                    padding: '10px 14px',
-                    borderRadius: '8px',
-                    border: '1px solid rgba(224, 122, 95, 0.18)',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <Loader2 size={14} className="spin" />
-                    <span style={{ fontWeight: 600 }}>
-                      {learnProgress?.message || 'Processing and synthesizing knowledge...'}
-                    </span>
-                  </div>
-                  {learnProgress?.currentModule && (
-                    <div
-                      style={{
-                        fontSize: '11px',
-                        color: 'var(--human-text-muted)',
-                        marginLeft: '22px',
-                      }}
-                    >
-                      Current Pillar: {learnProgress.currentModule}
-                    </div>
-                  )}
-                  {learnProgress?.sourcesFound && learnProgress.sourcesFound.length > 0 && (
-                    <div
-                      style={{
-                        fontSize: '11px',
-                        color: 'var(--human-accent-sage)',
-                        marginLeft: '22px',
-                      }}
-                    >
-                      Web Sources: {learnProgress.sourcesFound.join(', ')}
-                    </div>
-                  )}
-                </div>
-
-                {/* Pipeline Stages Checklist */}
-                <div
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '8px',
-                    padding: '8px 4px',
-                    fontSize: '12px',
-                    color: 'var(--human-text-muted)',
-                  }}
-                >
-                  {[
-                    { threshold: 10, label: '1. PhD Curriculum Syllabus & Pillar Decomposition' },
-                    { threshold: 30, label: '2. Autonomous Web Research & Wikipedia API Scraping' },
-                    {
-                      threshold: 60,
-                      label: '3. PhD Synthesis: Equations, Laws & Boundary Conditions',
-                    },
-                    { threshold: 85, label: '4. Vector Chunking & Embedding via EmbeddingGemma' },
-                    {
-                      threshold: 100,
-                      label: '5. SQLite Knowledge Store & Semantic Memory Integration',
-                    },
-                  ].map((stage, idx) => {
-                    const currentProg = learnProgress?.progress || 10;
-                    const isDone = currentProg >= stage.threshold;
-                    const stageThresholds = [10, 30, 60, 85, 100];
-                    const prevThreshold = idx > 0 ? (stageThresholds[idx - 1] ?? 0) : 0;
-                    const isCurrent =
-                      currentProg < stage.threshold && (idx === 0 || currentProg >= prevThreshold);
-
-                    return (
-                      <div
-                        key={idx}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '8px',
-                          color: isDone
-                            ? 'var(--human-accent-sage)'
-                            : isCurrent
-                              ? 'var(--human-accent-warm)'
-                              : 'var(--human-text-muted)',
-                          fontWeight: isCurrent || isDone ? 500 : 400,
-                        }}
-                      >
-                        {isDone ? (
-                          <CheckCircle2 size={13} color="var(--human-accent-sage)" />
-                        ) : isCurrent ? (
-                          <span
-                            style={{
-                              width: '6px',
-                              height: '6px',
-                              borderRadius: '50%',
-                              backgroundColor: 'var(--human-accent-warm)',
-                              animation: 'humanPulseGlow 1s infinite',
-                            }}
-                          />
-                        ) : (
-                          <span
-                            style={{
-                              width: '6px',
-                              height: '6px',
-                              borderRadius: '50%',
-                              backgroundColor: 'rgba(255, 255, 255, 0.2)',
-                            }}
-                          />
-                        )}
-                        <span>{stage.label}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* Modal Content: Result State */}
-            {!isLearning && learnResult && (
-              <div
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  textAlign: 'center',
-                  padding: '16px 0',
-                  gap: '14px',
-                }}
-              >
-                {learnResult.success ? (
-                  <>
-                    <div
-                      style={{
-                        width: '56px',
-                        height: '56px',
-                        borderRadius: '50%',
-                        backgroundColor: 'rgba(129, 178, 154, 0.15)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: 'var(--human-accent-sage)',
-                      }}
-                    >
-                      <CheckCircle2 size={32} />
-                    </div>
-                    <div>
-                      <h4
-                        style={{
-                          fontSize: '16px',
-                          fontWeight: 600,
-                          color: 'var(--human-text-primary)',
-                          marginBottom: '6px',
-                        }}
-                      >
-                        Knowledge Permanently Assimilated
-                      </h4>
-                      <p
-                        style={{
-                          fontSize: '13px',
-                          color: 'var(--human-text-secondary)',
-                          lineHeight: '1.6',
-                          maxWidth: '420px',
-                        }}
-                      >
-                        Arle has indexed {learnResult.chunksCount} chunks into her permanent
-                        knowledge repository and created a long-term semantic memory record.
-                      </p>
-                    </div>
-                    <div
-                      style={{
-                        display: 'flex',
-                        gap: '10px',
-                        marginTop: '10px',
-                      }}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const topic = learnTopicInput;
-                          setShowTeachModal(false);
-                          setLearnResult(null);
-                          setLearnTopicInput('');
-                          setLearnContentInput('');
-                          onSendMessage(`Can you tell me about what you learned on ${topic}?`);
-                        }}
-                        style={{
-                          padding: '10px 18px',
-                          borderRadius: '10px',
-                          backgroundColor: 'var(--human-accent-warm)',
-                          color: '#ffffff',
-                          fontSize: '13px',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                        }}
-                      >
-                        <Sparkles size={14} />
-                        <span>Discuss with Arle</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowTeachModal(false);
-                          setLearnResult(null);
-                          setLearnTopicInput('');
-                          setLearnContentInput('');
-                        }}
-                        style={{
-                          padding: '10px 16px',
-                          borderRadius: '10px',
-                          backgroundColor: 'rgba(255, 255, 255, 0.08)',
-                          color: 'var(--human-text-secondary)',
-                          fontSize: '13px',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        Done
-                      </button>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div
-                      style={{
-                        width: '56px',
-                        height: '56px',
-                        borderRadius: '50%',
-                        backgroundColor: 'rgba(239, 68, 68, 0.15)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: '#f87171',
-                      }}
-                    >
-                      <X size={28} />
-                    </div>
-                    <div>
-                      <h4
-                        style={{
-                          fontSize: '16px',
-                          fontWeight: 600,
-                          color: 'var(--human-text-primary)',
-                          marginBottom: '6px',
-                        }}
-                      >
-                        Assimilation Encountered an Error
-                      </h4>
-                      <p
-                        style={{
-                          fontSize: '13px',
-                          color: '#fca5a5',
-                          lineHeight: '1.6',
-                        }}
-                      >
-                        {learnResult.error || 'Unknown error occurred while indexing knowledge.'}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setLearnResult(null)}
-                      style={{
-                        padding: '8px 16px',
-                        borderRadius: '8px',
-                        backgroundColor: 'rgba(255, 255, 255, 0.1)',
-                        color: 'var(--human-text-primary)',
-                        fontSize: '13px',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      Try Again
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
-
-            {/* Modal Content: Input Form */}
-            {!isLearning && !learnResult && (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void handleStartLearning();
-                }}
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '18px',
-                }}
-              >
-                {/* Topic Name */}
-                <div>
-                  <label
-                    style={{
-                      display: 'block',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      color: 'var(--human-text-secondary)',
-                      marginBottom: '6px',
-                    }}
-                  >
-                    Topic or Concept Name *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={learnTopicInput}
-                    onChange={(e) => setLearnTopicInput(e.target.value)}
-                    placeholder="e.g. Quantum Error Correction, Epigenetics, Rust Async, Stoicism"
-                    style={{
-                      width: '100%',
-                      padding: '10px 14px',
-                      borderRadius: '10px',
-                      backgroundColor: 'var(--human-bg-card)',
-                      border: '1px solid var(--human-border-warm)',
-                      color: 'var(--human-text-primary)',
-                      fontSize: '13px',
-                      outline: 'none',
-                    }}
-                  />
-                </div>
-
-                {/* Domain Category Selector */}
-                <div>
-                  <label
-                    style={{
-                      display: 'block',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      color: 'var(--human-text-secondary)',
-                      marginBottom: '8px',
-                    }}
-                  >
-                    Domain Taxonomy
-                  </label>
-                  <div
-                    style={{
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      gap: '8px',
-                    }}
-                  >
-                    {[
-                      { id: 'general', label: 'General Knowledge' },
-                      { id: 'tech', label: 'Tech & Engineering' },
-                      { id: 'science', label: 'Physics & Science' },
-                      { id: 'medicine', label: 'Medicine & Biology' },
-                      { id: 'philosophy', label: 'Philosophy & Ethics' },
-                    ].map((d) => (
-                      <button
-                        key={d.id}
-                        type="button"
-                        onClick={() => setLearnDomainInput(d.id)}
-                        style={{
-                          padding: '6px 12px',
-                          borderRadius: '8px',
-                          fontSize: '12px',
-                          fontWeight: learnDomainInput === d.id ? 600 : 400,
-                          backgroundColor:
-                            learnDomainInput === d.id
-                              ? 'rgba(224, 122, 95, 0.2)'
-                              : 'rgba(255, 255, 255, 0.05)',
-                          border: `1px solid ${
-                            learnDomainInput === d.id
-                              ? 'var(--human-accent-warm)'
-                              : 'rgba(255, 255, 255, 0.08)'
-                          }`,
-                          color:
-                            learnDomainInput === d.id
-                              ? 'var(--human-accent-warm)'
-                              : 'var(--human-text-secondary)',
-                          cursor: 'pointer',
-                          transition: 'all 0.15s ease',
-                        }}
-                      >
-                        {d.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Optional Source Content / Notes */}
-                <div>
-                  <label
-                    style={{
-                      display: 'block',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      color: 'var(--human-text-secondary)',
-                      marginBottom: '6px',
-                    }}
-                  >
-                    Source Material / Notes (Optional)
-                  </label>
-                  <textarea
-                    rows={4}
-                    value={learnContentInput}
-                    onChange={(e) => setLearnContentInput(e.target.value)}
-                    placeholder="Paste notes, articles, or documentation here. If left empty, Arle will autonomously research and synthesize deep domain knowledge using local reasoning."
-                    style={{
-                      width: '100%',
-                      padding: '10px 14px',
-                      borderRadius: '10px',
-                      backgroundColor: 'var(--human-bg-card)',
-                      border: '1px solid var(--human-border-warm)',
-                      color: 'var(--human-text-primary)',
-                      fontSize: '13px',
-                      lineHeight: '1.5',
-                      outline: 'none',
-                      resize: 'vertical',
-                    }}
-                  />
-                  <div
-                    style={{
-                      fontSize: '11px',
-                      color: 'var(--human-text-muted)',
-                      marginTop: '4px',
-                    }}
-                  >
-                    No file editing needed. Indexed chunks are stored in SQLite and linked to
-                    autobiographical memory.
-                  </div>
-                </div>
-
-                {/* Form Buttons */}
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'flex-end',
-                    gap: '10px',
-                    marginTop: '6px',
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowTeachModal(false);
-                      setLearnResult(null);
-                    }}
-                    style={{
-                      padding: '9px 16px',
-                      borderRadius: '8px',
-                      backgroundColor: 'transparent',
-                      color: 'var(--human-text-muted)',
-                      fontSize: '13px',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={!learnTopicInput.trim()}
-                    style={{
-                      padding: '9px 18px',
-                      borderRadius: '8px',
-                      backgroundColor: learnTopicInput.trim()
-                        ? 'var(--human-accent-warm)'
-                        : 'rgba(255, 255, 255, 0.1)',
-                      color: learnTopicInput.trim() ? '#ffffff' : 'var(--human-text-muted)',
-                      fontSize: '13px',
-                      fontWeight: 600,
-                      cursor: learnTopicInput.trim() ? 'pointer' : 'not-allowed',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      transition: 'all 0.15s ease',
-                    }}
-                  >
-                    <GraduationCap size={15} />
-                    <span>Teach Arle</span>
-                  </button>
-                </div>
-
-                {/* Recently Learned Topics Chips */}
-                {recentDocuments.length > 0 && (
-                  <div
-                    style={{
-                      marginTop: '12px',
-                      paddingTop: '16px',
-                      borderTop: '1px solid rgba(255, 255, 255, 0.08)',
-                    }}
-                  >
-                    <div
-                      style={{
-                        fontSize: '11px',
-                        fontWeight: 600,
-                        color: 'var(--human-text-muted)',
-                        marginBottom: '8px',
-                        textTransform: 'uppercase',
-                        letterSpacing: '0.4px',
-                      }}
-                    >
-                      Recently Assimilated Knowledge
-                    </div>
-                    <div
-                      style={{
-                        display: 'flex',
-                        flexWrap: 'wrap',
-                        gap: '6px',
-                      }}
-                    >
-                      {recentDocuments.slice(0, 6).map((doc) => (
-                        <div
-                          key={doc.id}
-                          style={{
-                            padding: '4px 10px',
-                            borderRadius: '6px',
-                            backgroundColor: 'rgba(255, 255, 255, 0.04)',
-                            border: '1px solid rgba(255, 255, 255, 0.08)',
-                            fontSize: '11px',
-                            color: 'var(--human-text-secondary)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '6px',
-                          }}
-                        >
-                          <BookOpen size={11} color="var(--human-accent-warm)" />
-                          <span>{doc.title}</span>
-                          <span style={{ fontSize: '9px', color: 'var(--human-text-muted)' }}>
-                            ({doc.domain})
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </form>
-            )}
-          </div>
-        </div>
-      )}
+      {/* Shared Teach Arle Knowledge Hub Modal */}
+      <LearnTopicModal
+        isOpen={showTeachModal}
+        onClose={() => setShowTeachModal(false)}
+        variant="human"
+        onDiscuss={(topic) => onSendMessage(`Can you tell me about what you learned on ${topic}?`)}
+      />
     </div>
   );
 };

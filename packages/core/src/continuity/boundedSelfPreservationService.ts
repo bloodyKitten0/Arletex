@@ -15,7 +15,7 @@ import {
 } from '@arletex/contracts';
 import { ContinuityManager } from './continuityManager.js';
 import { IContinuityRepository } from './interfaces.js';
-import { ResourceGovernor } from '../ape/resourceGovernor.js';
+import { ResourceGovernor } from '../ape/agency/resourceGovernor.js';
 import { ActionPermissionController } from '../agency/actionPermissionController.js';
 import { IntentTaskManager } from '../agency/intentTaskManager.js';
 import { ILogger, rootLogger } from '../logger.js';

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 // ==========================================
-// Milestone 06: Multimodal Perception Contracts
+// Multimodal Perception Contracts
 // ==========================================
 
 export const PerceptionModalitySchema = z.enum([

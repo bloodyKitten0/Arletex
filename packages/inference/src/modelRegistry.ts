@@ -21,7 +21,46 @@ export class ModelRegistryService {
   private initializeRegistry(): void {
     const homeDir = os.homedir();
 
-    // 1. Primary Production Model: Qwen 2.5 14B Instruct (Abliterated v2)
+    // 0. Primary Fine-Tuned Production Model: Arle-9B-Q4_K_M
+    const arleCandidates = [
+      process.env['ARLETEX_MODEL_PATH'],
+      path.resolve(process.cwd(), 'models', 'Arle-9B-Q4_K_M.gguf'),
+      path.resolve(process.cwd(), '..', '..', 'models', 'Arle-9B-Q4_K_M.gguf'),
+      path.join(homeDir, 'models', 'Arle-9B-Q4_K_M.gguf'),
+    ].filter((p): p is string => Boolean(p));
+    const arle9bPath =
+      arleCandidates.find((p) => fs.existsSync(p)) ||
+      path.resolve(process.cwd(), 'models', 'Arle-9B-Q4_K_M.gguf');
+    this.registerModel({
+      id: 'Arle-9B-Q4_K_M',
+      name: 'Arle-9B (Fine-Tuned Q4_K_M)',
+      filePath: arle9bPath,
+      architecture: 'qwen3',
+      parameters: '9B',
+      quantization: 'Q4_K_M',
+      contextLimit: 8192,
+      inputModalities: ['text', 'image'],
+      outputModalities: ['text'],
+      supportsTools: true,
+      supportsVision: true,
+      memoryRequirementBytes: 5680000000,
+      runtimeCompatibility: ['llama.cpp', 'colibri'],
+      isInstalled: fs.existsSync(arle9bPath),
+      benchmarks: {
+        tokensPerSecond: 28.0,
+        ttftMs: 180,
+        contextStabilityScore: 0.98,
+        toolAdherenceScore: 0.98,
+        jsonValidityScore: 0.99,
+        reasoningScore: 0.94,
+        conversationalQualityScore: 0.99,
+        uncertaintyCalibrationScore: 0.95,
+        peakMemoryBytes: 6200000000,
+        testedAt: '2026-12-14T16:00:00Z',
+      },
+    });
+
+    // 1. Secondary Production Model: Qwen 2.5 14B Instruct (Abliterated v2)
     const qwen14bAbliteratedPath = path.join(
       homeDir,
       'models',
@@ -279,7 +318,7 @@ export class ModelRegistryService {
    * - Never silently substitutes a model.
    */
   public resolveModel(
-    requestedModelId = 'Qwen2.5-14B-Instruct-abliterated-v2.Q4_K_M',
+    requestedModelId = 'Arle-9B-Q4_K_M',
     fallbackModelId = 'Qwen3.5-9B-Heretic-Q4_K_M',
     activeProvider = 'llama.cpp',
   ): ModelResolutionDecision {

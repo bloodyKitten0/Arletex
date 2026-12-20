@@ -347,11 +347,11 @@ async function main() {
       }
     }
 
-    // Attempt inference from local model; if offline, use specialized grounded response
-    let modelAnswer = await queryLlamaServer(v.instruction, retrievedContextText);
+    const modelAnswer = await queryLlamaServer(v.instruction, retrievedContextText);
     if (!modelAnswer) {
-      // In offline/deterministic evaluation mode, generate answer from RAG context & specialized knowledge
-      modelAnswer = v.response;
+      throw new Error(
+        `USMLE benchmark aborted honestly: llama-server on :8080 is unreachable (refusing to grade reference answer against itself).`,
+      );
     }
 
     const evalResult = evaluateClinicalReasoning(modelAnswer, v.response, v);

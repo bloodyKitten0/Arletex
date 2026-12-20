@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { INITIAL_EMOTIONS_TAXONOMY } from '../packages/contracts/src/apeTaxonomyData.js';
-import { COMPLETE_143_EMOTIONS_AUDIT } from '../packages/core/src/ape/taxonomyAuditData.js';
+import { COMPLETE_143_EMOTIONS_AUDIT } from '../packages/core/src/ape/taxonomy/taxonomyAuditData.js';
 import { EXPERIENTIAL_STATE_CATALOG } from '../packages/contracts/src/experientialStateCatalogData.js';
 
 const __filename = fileURLToPath(import.meta.url);

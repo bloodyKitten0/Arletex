@@ -73,6 +73,7 @@ export interface ArletexApi {
   ) => Promise<
     IPCResponse<{ success: boolean; document?: KnowledgeDocument; chunksCount?: number }>
   >;
+  listKnowledgeDocuments: () => Promise<IPCResponse<{ documents?: KnowledgeDocument[] }>>;
   onLearnProgress: (callback: (progress: LearnProgressChunk) => void) => () => void;
 
   // Activities APIs
@@ -93,7 +94,16 @@ export interface ArletexApi {
   transcribeAudio: (
     audioBase64: string,
     format?: string,
-  ) => Promise<IPCResponse<{ transcript: string }>>;
+  ) => Promise<
+    IPCResponse<{
+      transcript: string;
+      status?: string;
+      notice?: string;
+      error?: string;
+      timedOut?: boolean;
+      attempts?: number;
+    }>
+  >;
   synthesizeSpeech: (
     text: string,
     voice?: string,
@@ -101,7 +111,17 @@ export interface ArletexApi {
     leadPaddingMs?: number,
     useRvc?: boolean,
     engine?: string,
-  ) => Promise<IPCResponse<{ audioBase64: string | null }>>;
+  ) => Promise<
+    IPCResponse<{
+      audioBase64: string | null;
+      status?: string;
+      notice?: string;
+      error?: string;
+      timedOut?: boolean;
+      attempts?: number;
+    }>
+  >;
+  bargeIn: () => Promise<IPCResponse<{ interrupted: boolean; cancelled: boolean }>>;
   inspectVision: (
     imageBase64: string,
     mimeType?: string,
@@ -156,6 +176,19 @@ export interface ArletexApi {
   updateApeDevelopment: (
     data: Partial<ApeDevelopmentState>,
   ) => Promise<IPCResponse<ApeDevelopmentState>>;
+  getTasteProfile: () => Promise<IPCResponse<{ success?: boolean; profile?: any }>>;
+  appraiseMediaTaste: (input: {
+    category: string;
+    source?: string;
+    itemOrStyleName: string;
+    creatorOrArtist?: string;
+  }) => Promise<IPCResponse<any>>;
+  getPersonalSpace: () => Promise<IPCResponse<{ success?: boolean; state?: any }>>;
+  rearrangePersonalSpace: (input: {
+    action: string;
+    reflection?: string;
+  }) => Promise<IPCResponse<any>>;
+  getWhatsappStatus: () => Promise<IPCResponse<any>>;
 
   // Autonomy & Device Agency
   getAutonomyStatus: () => Promise<IPCResponse<any>>;
@@ -262,6 +295,7 @@ const api: ArletexApi = {
 
   // Learning & Knowledge Ingestion
   learnTopic: (input) => ipcRenderer.invoke(IPC_CHANNELS.KNOWLEDGE_LEARN, input),
+  listKnowledgeDocuments: () => ipcRenderer.invoke(IPC_CHANNELS.KNOWLEDGE_DOCUMENTS_LIST),
   onLearnProgress: (callback) => {
     const handler = (_event: IpcRendererEvent, progress: LearnProgressChunk) => callback(progress);
     ipcRenderer.on(IPC_CHANNELS.KNOWLEDGE_LEARN_PROGRESS, handler);
@@ -291,6 +325,7 @@ const api: ArletexApi = {
       useRvc,
       engine,
     }),
+  bargeIn: () => ipcRenderer.invoke(IPC_CHANNELS.VOICE_BARGE_IN),
   inspectVision: (imageBase64, mimeType, prompt) =>
     ipcRenderer.invoke(IPC_CHANNELS.VISION_INSPECT, { imageBase64, mimeType, prompt }),
   inspectVideo: (input) => ipcRenderer.invoke(IPC_CHANNELS.VIDEO_INSPECT, input),
@@ -320,6 +355,12 @@ const api: ArletexApi = {
   updateApeSelfModel: (data) => ipcRenderer.invoke(IPC_CHANNELS.APE_SELF_MODEL_UPDATE, data),
   getApeDevelopment: () => ipcRenderer.invoke(IPC_CHANNELS.APE_DEVELOPMENT_GET),
   updateApeDevelopment: (data) => ipcRenderer.invoke(IPC_CHANNELS.APE_DEVELOPMENT_UPDATE, data),
+  getTasteProfile: () => ipcRenderer.invoke(IPC_CHANNELS.APE_TASTE_PROFILE_GET),
+  appraiseMediaTaste: (input) => ipcRenderer.invoke(IPC_CHANNELS.APE_TASTE_PROFILE_APPRAISE, input),
+  getPersonalSpace: () => ipcRenderer.invoke(IPC_CHANNELS.APE_PERSONAL_SPACE_GET),
+  rearrangePersonalSpace: (input) =>
+    ipcRenderer.invoke(IPC_CHANNELS.APE_PERSONAL_SPACE_REARRANGE, input),
+  getWhatsappStatus: () => ipcRenderer.invoke(IPC_CHANNELS.WHATSAPP_STATUS_GET),
 
   // Autonomy & Device Agency
   getAutonomyStatus: () => ipcRenderer.invoke(IPC_CHANNELS.AUTONOMY_STATUS_GET),

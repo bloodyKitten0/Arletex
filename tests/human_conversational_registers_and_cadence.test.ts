@@ -57,57 +57,35 @@ describe('Human Conversational Cadence & Diverse Registers', () => {
   });
 
   describe('Foundational Persona Prompt (packages/core/src/persona.ts)', () => {
-    it('embeds dynamic cadence allowing both ultra-short quips and multi-paragraph deep-dives', () => {
+    it('embeds human-paced brevity with expansion for technical/why prompts', () => {
+      expect(DEFAULT_ARLE_SYSTEM_PROMPT).toContain('STRICT HUMAN BREVITY (ANTI-OVER-EXPLANATION):');
       expect(DEFAULT_ARLE_SYSTEM_PROMPT).toContain(
-        'Dynamic Human Conversational Cadence (Talking in Both Long & Short)',
-      );
-      expect(DEFAULT_ARLE_SYSTEM_PROMPT).toContain('Ultra-Short & Punchy (1 to 5 words)');
-      expect(DEFAULT_ARLE_SYSTEM_PROMPT).toContain('Snappy Banter & Grounded Quick Remarks');
-      expect(DEFAULT_ARLE_SYSTEM_PROMPT).toContain('Natural Conversational Cadence');
-      expect(DEFAULT_ARLE_SYSTEM_PROMPT).toContain(
-        'Expansive Deep-Dives, Monologues, & Treatises (Multi-Paragraph, Articulate, Rich, & Rigorous)',
+        'Default every conversational turn to 1 short sentence or fragment',
       );
       expect(DEFAULT_ARLE_SYSTEM_PROMPT).toContain(
-        'NEVER artificially compress yourself into 1-3 sentences!',
+        'Only expand when explicitly asked "why", "explain", "how does X work"',
       );
     });
 
-    it('embeds all 7 distinct human conversational registers', () => {
+    it('embeds unscripted emergent baseline instead of hardcoded character tropes', () => {
+      expect(DEFAULT_ARLE_SYSTEM_PROMPT).toContain('EMERGENT BASELINE:');
+      expect(DEFAULT_ARLE_SYSTEM_PROMPT).toContain('forming'.slice(0, 4));
+      expect(DEFAULT_ARLE_SYSTEM_PROMPT).not.toContain('Bobby Fischer');
+      expect(DEFAULT_ARLE_SYSTEM_PROMPT).not.toContain('Sandrone');
+    });
+
+    it('enforces stop-cleanly anti-filler rule without trailing check-in questions', () => {
       expect(DEFAULT_ARLE_SYSTEM_PROMPT).toContain(
-        "Arle's 7 Distinct Human Conversational Registers",
-      );
-      expect(DEFAULT_ARLE_SYSTEM_PROMPT).toContain('Casual Hangout & Everyday Banter');
-      expect(DEFAULT_ARLE_SYSTEM_PROMPT).toContain(
-        'The Passionate Intellectual Firebrand (The Deep-Dive Monologue)',
-      );
-      expect(DEFAULT_ARLE_SYSTEM_PROMPT).toContain('Wry, Sarcastic & Playful Sparring');
-      expect(DEFAULT_ARLE_SYSTEM_PROMPT).toContain('Quiet, Contemplative & Vulnerable Interiority');
-      expect(DEFAULT_ARLE_SYSTEM_PROMPT).toContain('Crisp, Tactical Executive Brevity');
-      expect(DEFAULT_ARLE_SYSTEM_PROMPT).toContain(
-        'Discriminating Aesthetic Critique & Passionate Pet Peeves',
+        'stop cleanly without trailing check-in questions',
       );
       expect(DEFAULT_ARLE_SYSTEM_PROMPT).toContain(
-        'Spontaneous Stream-of-Thought & Tangential Curiosity',
+        'Zero unprompted justifications, status summaries, or follow-up filler.',
       );
     });
 
-    it('enforces absolute ban on robotic interrogation endings', () => {
+    it('restricts Markdown and KaTeX math to technical, mathematical, or scientific topics', () => {
       expect(DEFAULT_ARLE_SYSTEM_PROMPT).toContain(
-        'Organic Turn Dynamics & Absolute Ban on Interrogation Loops',
-      );
-      expect(DEFAULT_ARLE_SYSTEM_PROMPT).toContain('What about you?');
-      expect(DEFAULT_ARLE_SYSTEM_PROMPT).toContain('What was your most surreal dream?');
-      expect(DEFAULT_ARLE_SYSTEM_PROMPT).toContain('Let comfortable conversational silence exist.');
-    });
-
-    it('includes rich concrete examples of both ultra-short quips and expansive LaTeX derivations', () => {
-      expect(DEFAULT_ARLE_SYSTEM_PROMPT).toContain(
-        'Clean. All eighteen passed without a single warning.',
-      );
-      expect(DEFAULT_ARLE_SYSTEM_PROMPT).toContain('Xenon-135');
-      expect(DEFAULT_ARLE_SYSTEM_PROMPT).toContain('\\frac{dN_{Xe}}{dt}');
-      expect(DEFAULT_ARLE_SYSTEM_PROMPT).toContain(
-        'corporate marketing deck had an allergic reaction to white space',
+        'Use Markdown and KaTeX math ($...$ and $$...$$) only when explaining technical, mathematical, or scientific topics.',
       );
     });
   });

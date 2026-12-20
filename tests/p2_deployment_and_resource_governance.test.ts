@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { ArletexBackendServer } from '../apps/desktop/src/backend/server';
 import { createDefaultConfig } from '../packages/core/src/config';
-import { ResourceGovernor } from '../packages/core/src/ape/resourceGovernor';
+import { ResourceGovernor } from '../packages/core/src/ape/agency/resourceGovernor';
 import { sanitizeSecrets } from '../packages/core/src/logger';
 import fs from 'fs';
 import path from 'path';

@@ -13,8 +13,8 @@ import { ApeService } from '@arletex/core';
 import {
   AutonomousAgencyService,
   ProactiveObservationContext,
-} from '../apps/desktop/src/backend/autonomousAgencyService.js';
-import { defaultDeviceAgency } from '../apps/desktop/src/backend/deviceAgencyService.js';
+} from '../apps/desktop/src/backend/services/autonomousAgencyService.js';
+import { defaultDeviceAgency } from '../apps/desktop/src/backend/services/deviceAgencyService.js';
 
 describe('Proactive Initiative & Potato.md Requirements', () => {
   let tempDir: string;
@@ -151,30 +151,45 @@ describe('Proactive Initiative & Potato.md Requirements', () => {
 
   describe('Autonomous Agency: Human Conversational Initiative (Talking First)', () => {
     it('initiates spontaneous speech when Proof is idle with dynamic context', async () => {
-      const agencyService = new AutonomousAgencyService(
-        defaultDeviceAgency,
-        activityRepo,
-        apeRepo,
-        apeService,
-        memoryRepo,
-      );
-
-      let triggeredContext: ProactiveObservationContext | null = null;
-      agencyService.setProactiveObservationHandler(async (ctx) => {
-        triggeredContext = ctx;
+      const RealDate = global.Date;
+      const daytimeDate = new RealDate(2026, 10, 24, 14, 30, 0);
+      vi.spyOn(global, 'Date').mockImplementation((...args: any[]) => {
+        if (args.length > 0) return new (RealDate as any)(...args);
+        return daytimeDate;
       });
+      vi.spyOn(Date, 'now').mockReturnValue(daytimeDate.getTime());
 
-      // Proof was active 70 seconds ago (idleSeconds = 70)
-      const userActivePast = Date.now() - 70000;
-      (agencyService as any).lastUserInteractionTime = userActivePast;
-      (agencyService as any).lastProactiveSpeechTime = Date.now() - 300000; // 5 min cooldown passed
+      try {
+        const agencyService = new AutonomousAgencyService(
+          defaultDeviceAgency,
+          activityRepo,
+          apeRepo,
+          apeService,
+          memoryRepo,
+        );
 
-      const log = await agencyService.runAutonomousCycle();
+        let triggeredContext: ProactiveObservationContext | null = null;
+        agencyService.setProactiveObservationHandler(async (ctx) => {
+          triggeredContext = ctx;
+        });
 
-      expect(triggeredContext).not.toBeNull();
-      expect(triggeredContext?.reason).toBe('spontaneous_observation');
-      expect(triggeredContext?.idleSeconds).toBeGreaterThanOrEqual(60);
-      expect(log?.category).toBe('proactive_speech');
+        // Emotion-driven initiation requires active emotion/urge above threshold (never neutral timer ping)
+        apeService.activateEmotion('curiosity', 0.84, 'Curious about what Proof is working on');
+
+        // Proof was active 70 seconds ago (idleSeconds = 70) during daytime
+        const userActivePast = daytimeDate.getTime() - 70000;
+        (agencyService as any).lastUserInteractionTime = userActivePast;
+        (agencyService as any).lastProactiveSpeechTime = daytimeDate.getTime() - 300000; // 5 min cooldown passed
+
+        const log = await agencyService.runAutonomousCycle();
+
+        expect(triggeredContext).not.toBeNull();
+        expect(triggeredContext?.reason).toBe('spontaneous_observation');
+        expect(triggeredContext?.idleSeconds).toBeGreaterThanOrEqual(60);
+        expect(log?.category).toBe('proactive_speech');
+      } finally {
+        vi.restoreAllMocks();
+      }
     });
 
     it('detects prolonged absence and triggers reunion greeting upon user return', async () => {
@@ -235,6 +250,9 @@ describe('Proactive Initiative & Potato.md Requirements', () => {
       (Date as any).now = () => fakeMidnight.getTime();
 
       try {
+        // Late-night check-in is triggered when active concern/worry is present during midnight hours
+        apeService.activateEmotion('worry', 0.72, 'Proof still awake late at night');
+
         // Proof has been idle for 50 seconds in late night
         (agencyService as any).lastUserInteractionTime = fakeMidnight.getTime() - 50000;
         (agencyService as any).lastProactiveSpeechTime = fakeMidnight.getTime() - 180000; // 3 min ago (> 2.5 min)

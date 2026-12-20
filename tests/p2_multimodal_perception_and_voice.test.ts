@@ -15,10 +15,10 @@ import {
   InterpretVideoInput,
   InterpretScreenInput,
 } from '@arletex/contracts';
-import { OcrService } from '../apps/desktop/src/backend/ocrService.js';
-import { AudioPerceptionService } from '../apps/desktop/src/backend/audioPerceptionService.js';
-import { VideoProcessor } from '../apps/desktop/src/backend/videoProcessor.js';
-import { ScreenReadingService } from '../apps/desktop/src/backend/screenReadingService.js';
+import { OcrService } from '../apps/desktop/src/backend/perception/ocrService.js';
+import { AudioPerceptionService } from '../apps/desktop/src/backend/perception/audioPerceptionService.js';
+import { VideoProcessor } from '../apps/desktop/src/backend/perception/videoProcessor.js';
+import { ScreenReadingService } from '../apps/desktop/src/backend/perception/screenReadingService.js';
 import { ArletexBackendServer } from '../apps/desktop/src/backend/server.js';
 
 const originalFetch = globalThis.fetch;
@@ -641,6 +641,20 @@ describe('P2.3 — Complete Multimodal Perception and Voice Stack', () => {
               text: 'Active Window Header: Terminal Session',
               task: 'text',
               model: 'glm-ocr-0.9b',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (String(url).includes(':8080/v1/chat/completions')) {
+          return new Response(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    content: 'Mocked visual scene showing a terminal window header.',
+                  },
+                },
+              ],
             }),
             { status: 200, headers: { 'Content-Type': 'application/json' } },
           );

@@ -38,6 +38,7 @@ export const IPC_CHANNELS = {
   // Voice Pipeline (Whisper & Kokoro)
   VOICE_TRANSCRIBE: 'arletex:voice:transcribe',
   VOICE_SYNTHESIZE: 'arletex:voice:synthesize',
+  VOICE_BARGE_IN: 'arletex:voice:barge_in',
 
   // Preferences & Vision & Video
   PREFERENCES_GET: 'arletex:preferences:get',
@@ -72,7 +73,7 @@ export const IPC_CHANNELS = {
   APE_NARRATIVE_MILESTONE_CREATE: 'arletex:ape:narrative:milestone:create',
   APE_NARRATIVE_REAPPRAISE: 'arletex:ape:narrative:reappraise',
 
-  // Temporal Cognition Channels (Milestone 04)
+  // Temporal Cognition Channels
   APE_TEMPORAL_OVERVIEW_GET: 'arletex:ape:temporal:overview:get',
   APE_TEMPORAL_CLASSIFY: 'arletex:ape:temporal:classify',
   APE_TEMPORAL_TIMELINE_GET: 'arletex:ape:temporal:timeline:get',
@@ -123,6 +124,14 @@ export const IPC_CHANNELS = {
   // Knowledge & Learning Channels
   KNOWLEDGE_LEARN: 'arletex:knowledge:learn',
   KNOWLEDGE_LEARN_PROGRESS: 'arletex:knowledge:learn:progress',
+  KNOWLEDGE_DOCUMENTS_LIST: 'arletex:knowledge:documents:list',
+
+  // Taste Profile, Personal Space & WhatsApp Status
+  APE_TASTE_PROFILE_GET: 'arletex:ape:taste_profile:get',
+  APE_TASTE_PROFILE_APPRAISE: 'arletex:ape:taste_profile:appraise',
+  APE_PERSONAL_SPACE_GET: 'arletex:ape:personal_space:get',
+  APE_PERSONAL_SPACE_REARRANGE: 'arletex:ape:personal_space:rearrange',
+  WHATSAPP_STATUS_GET: 'arletex:whatsapp:status:get',
 } as const;
 
 export type IPCChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];
@@ -721,9 +730,21 @@ export type StreamChunk = z.infer<typeof StreamChunkSchema>;
 // ==========================================
 // Application Configuration & Audit
 // ==========================================
+export const SpecialistsConfigSchema = z.object({
+  url: z.string().url().default('http://127.0.0.1:39282'),
+  requestTimeoutMs: z.number().int().positive().default(30000),
+  sttTimeoutMs: z.number().int().positive().default(25000),
+  ttsTimeoutMs: z.number().int().positive().default(35000),
+  retries: z.number().int().nonnegative().default(2),
+  retryDelayMs: z.number().int().nonnegative().default(500),
+});
+
+export type SpecialistsConfig = z.infer<typeof SpecialistsConfigSchema>;
+
 export const AppConfigSchema = z.object({
   databasePath: z.string(),
   inference: InferenceConfigSchema,
+  specialists: SpecialistsConfigSchema.default({}),
   logLevel: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
   dataDirectory: z.string(),
 });
@@ -766,237 +787,237 @@ export * from './continuity.js';
 export * from './cognitive.js';
 
 // ==========================================
-// Narrative Identity Contracts (Milestone 03)
+// Narrative Identity Contracts
 // ==========================================
 export * from './narrative.js';
 
 // ==========================================
-// Temporal Cognition Contracts (Milestone 04)
+// Temporal Cognition Contracts
 // ==========================================
 export * from './temporal.js';
 
 // ==========================================
-// World Model Contracts (Milestone 05)
+// World Model Contracts
 // ==========================================
 export * from './world.js';
 
 // ==========================================
-// Multimodal Perception Contracts (Milestone 06)
+// Multimodal Perception Contracts
 // ==========================================
 export * from './perception.js';
 
 // ==========================================
-// Embodiment & Interoception Contracts (Milestone 07)
+// Embodiment & Interoception Contracts
 // ==========================================
 export * from './embodiment.js';
 
 // ==========================================
-// Sensorimotor and Action Grounding (Milestone 08)
+// Sensorimotor and Action Grounding
 // ==========================================
 export * from './sensorimotor.js';
 
 // ==========================================
-// Situational Awareness Contracts (Milestone 09)
+// Situational Awareness Contracts
 // ==========================================
 export * from './situational.js';
 
 // ==========================================
-// Attention and Salience Contracts (Milestone 10)
+// Attention and Salience Contracts
 // ==========================================
 export * from './attention.js';
 
 // ==========================================
-// Working Memory Contracts (Milestone 11)
+// Working Memory Contracts
 // ==========================================
 export * from './workingMemory.js';
 
 // ==========================================
-// Multi-System Memory Contracts (Milestone 12)
+// Multi-System Memory Contracts
 // ==========================================
 export * from './multiSystemMemory.js';
 
 // ==========================================
-// Learning and Adaptation Contracts (Milestone 13)
+// Learning and Adaptation Contracts
 // ==========================================
 export * from './learning.js';
 
 // ==========================================
-// General Reasoning Contracts (Milestone 14)
+// General Reasoning Contracts
 // ==========================================
 export * from './reasoning.js';
 
 // ==========================================
-// Causal Reasoning Contracts (Milestone 15)
+// Causal Reasoning Contracts
 // ==========================================
 export * from './causal.js';
 
 // ==========================================
-// Predictive Cognition Contracts (Milestone 16)
+// Predictive Cognition Contracts
 // ==========================================
 export * from './predictive.js';
 
 // ==========================================
-// Imagination and Simulation Contracts (Milestone 17)
+// Imagination and Simulation Contracts
 // ==========================================
 export * from './simulation.js';
 
 // ==========================================
-// Metacognition Contracts (Milestone 18)
+// Metacognition Contracts
 // ==========================================
 export * from './metacognition.js';
 
 // ==========================================
-// Global Cognitive Integration Contracts (Milestone 19)
+// Global Cognitive Integration Contracts
 // ==========================================
 export * from './globalCognitiveIntegration.js';
 
 // ==========================================
-// Executive Functions Contracts (Milestone 20)
+// Executive Functions Contracts
 // ==========================================
 export * from './executiveFunctions.js';
 
 // ==========================================
-// Self-Generated Goals Contracts (Milestone 21)
+// Self-Generated Goals Contracts
 // ==========================================
 export * from './selfGeneratedGoals.js';
 
 // ==========================================
-// Planning and Long-Term Intention Contracts (Milestone 22)
+// Planning and Long-Term Intention Contracts
 // ==========================================
 export * from './persistentPlanning.js';
 
 // ==========================================
-// Deliberation and Internal Conflict Contracts (Milestone 23)
+// Deliberation and Internal Conflict Contracts
 // ==========================================
 export * from './deliberationAndConflict.js';
 
 // ==========================================
-// Autonomous Agency Contracts (Milestone 24)
+// Autonomous Agency Contracts
 // ==========================================
 export * from './autonomousAgency.js';
 
 // ==========================================
-// Emotional Appraisal Contracts (Milestone 25)
+// Emotional Appraisal Contracts
 // ==========================================
 export * from './emotionalAppraisal.js';
 
 // ==========================================
-// Emotional Repertoire and Dynamics Contracts (Milestone 26)
+// Emotional Repertoire and Dynamics Contracts
 // ==========================================
 export * from './emotionalRepertoire.js';
 
 // ==========================================
-// Emotional Regulation and Resilience Contracts (Milestone 27)
+// Emotional Regulation and Resilience Contracts
 // ==========================================
 export * from './emotionalRegulation.js';
 
 // ==========================================
-// Needs, Drives and Homeostasis Contracts (Milestone 28)
+// Needs, Drives and Homeostasis Contracts
 // ==========================================
 export * from './needsAndHomeostasis.js';
 
 // ==========================================
-// Intrinsic and Extrinsic Motivation Contracts (Milestone 29)
+// Intrinsic and Extrinsic Motivation Contracts
 // ==========================================
 export * from './intrinsicMotivation.js';
 
 // ==========================================
-// Curiosity and Exploration Contracts (Milestone 30)
+// Curiosity and Exploration Contracts
 // ==========================================
 export * from './curiosityAndExploration.js';
 
 // ==========================================
-// Reward Learning Contracts (Milestone 31)
+// Reward Learning Contracts
 // ==========================================
 export * from './rewardLearning.js';
 
 // ==========================================
-// Habits and Routines Contracts (Milestone 32)
+// Habits and Routines Contracts
 // ==========================================
 export * from './habitsAndRoutines.js';
 
 // ==========================================
-// Temperament and Personality Contracts (Milestone 33)
+// Temperament and Personality Contracts
 // ==========================================
 export * from './temperamentAndPersonality.js';
 
 // ==========================================
-// Values and Moral Cognition Contracts (Milestone 34)
+// Values and Moral Cognition Contracts
 // ==========================================
 export * from './valuesAndMoralCognition.js';
 
 // ==========================================
-// Self-Evaluation and Self-Efficacy Contracts (Milestone 35)
+// Self-Evaluation and Self-Efficacy Contracts
 // ==========================================
 export * from './selfEvaluationAndEfficacy.js';
 
 // ==========================================
-// Long-Term Psychological Development Contracts (Milestone 36)
+// Long-Term Psychological Development Contracts
 // ==========================================
 export * from './longTermDevelopment.js';
 
 // ==========================================
-// Theory of Mind Contracts (Milestone 37)
+// Theory of Mind Contracts
 // ==========================================
 export * from './theoryOfMind.js';
 
 // ==========================================
-// Empathy and Perspective-Taking Contracts (Milestone 38)
+// Empathy and Perspective-Taking Contracts
 // ==========================================
 export * from './empathyAndPerspective.js';
 
 // ==========================================
-// Social Emotions Contracts (Milestone 39)
+// Social Emotions Contracts
 // ==========================================
 export * from './socialEmotions.js';
 
 // ==========================================
-// Social Communication & Pragmatics Contracts (Milestone 40)
+// Social Communication & Pragmatics Contracts
 // ==========================================
 export * from './socialCommunication.js';
 
 // ==========================================
-// Relationships & Attachment Contracts (Milestone 41)
+// Relationships & Attachment Contracts
 // ==========================================
 export * from './relationshipsAndAttachment.js';
 
 // ==========================================
-// Social Learning & Culture Contracts (Milestone 42)
+// Social Learning & Culture Contracts
 // ==========================================
 export * from './socialLearningAndCulture.js';
 
 // ==========================================
-// Stable Expressive Identity Contracts (Milestone 43)
+// Stable Expressive Identity Contracts
 // ==========================================
 export * from './stableExpressiveIdentity.js';
 
 // ==========================================
-// Creativity & Innovation Contracts (Milestone 44)
+// Creativity & Innovation Contracts
 // ==========================================
 export * from './creativityAndInnovation.js';
 
 // ==========================================
-// Play, Humour & Aesthetic Preferences Contracts (Milestone 45)
+// Play, Humour & Aesthetic Preferences Contracts
 // ==========================================
 export * from './playHumourAesthetics.js';
 
 // ==========================================
-// Offline Cognitive Activity & Consolidation Contracts (Milestone 46)
+// Offline Cognitive Activity & Consolidation Contracts
 // ==========================================
 export * from './offlineCognitiveActivity.js';
 
 // ==========================================
-// Ethical Boundaries & Security Contracts (Milestone 47)
+// Ethical Boundaries & Security Contracts
 // ==========================================
 export * from './ethicalBoundariesSecurity.js';
 
 // ==========================================
-// Longitudinal Evaluation Contracts (Milestone 48)
+// Longitudinal Evaluation Contracts
 // ==========================================
 export * from './longitudinalEvaluation.js';
 
 // ==========================================
-// Functional Consciousness & Personhood Contracts (Milestone 49)
+// Functional Consciousness & Personhood Contracts
 // ==========================================
 export * from './functionalConsciousness.js';
 export * from './knowledge.js';

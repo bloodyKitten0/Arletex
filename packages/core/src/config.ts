@@ -1,12 +1,16 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
-import { AppConfig, AppConfigSchema, InferenceConfig } from '@arletex/contracts';
+import { AppConfig, AppConfigSchema, InferenceConfig, SpecialistsConfig } from '@arletex/contracts';
+import { resolveSpecialistsConfig } from './voice/specialistHttpClient.js';
 
 /**
  * Loads environment variables from .env file if present in the workspace or home directory.
  */
 export function loadEnvFile(explicitPath?: string): void {
+  if (!explicitPath && (process.env['VITEST'] || process.env['NODE_ENV'] === 'test')) {
+    return;
+  }
   const candidatePaths = explicitPath
     ? [explicitPath]
     : [
@@ -76,6 +80,7 @@ export interface AppConfigOverrides {
   databasePath?: string;
   logLevel?: 'debug' | 'info' | 'warn' | 'error';
   inference?: Partial<InferenceConfig>;
+  specialists?: Partial<SpecialistsConfig>;
 }
 
 export function createDefaultConfig(overrides?: AppConfigOverrides | string): AppConfig {
@@ -97,7 +102,7 @@ export function createDefaultConfig(overrides?: AppConfigOverrides | string): Ap
 
   const defaultModelId =
     activeProvider === 'llama.cpp'
-      ? (process.env['LLAMA_MODEL_ID'] ?? 'Qwen2.5-14B-Instruct-abliterated-v2.Q4_K_M')
+      ? (process.env['LLAMA_MODEL_ID'] ?? 'Arle-9B-Q4_K_M')
       : (process.env['COLIBRI_MODEL_ID'] ?? 'qwen3.6-colibri');
 
   const fallbackEnabled =
@@ -149,6 +154,7 @@ export function createDefaultConfig(overrides?: AppConfigOverrides | string): Ap
         maxTokens: normalizedOverrides.inference?.specialistCoding?.maxTokens ?? 4096,
       },
     },
+    specialists: resolveSpecialistsConfig(normalizedOverrides.specialists),
   };
 
   return AppConfigSchema.parse(rawConfig);

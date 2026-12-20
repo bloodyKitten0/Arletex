@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { INITIAL_EMOTIONS_TAXONOMY } from '@arletex/contracts';
-import { emotionModel, EmotionEntry } from '../packages/core/src/ape/emotionModel.js';
+import { emotionModel, EmotionEntry } from '../packages/core/src/ape/affect/emotionModel.js';
 import {
   EMOTION_TEMPLATES,
   getEmotionTemplate,

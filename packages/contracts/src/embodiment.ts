@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 // ==========================================
-// Milestone 07: Embodiment and Interoception Contracts
+// Embodiment and Interoception Contracts
 // Negative Invariant: Do not fabricate human biological sensations.
 // All awareness must be grounded in actual computational telemetry.
 // ==========================================

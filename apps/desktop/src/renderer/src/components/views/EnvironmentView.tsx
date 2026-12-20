@@ -165,20 +165,20 @@ export const EnvironmentView: React.FC = () => {
       }
 
       try {
-        const waRes = await fetch('http://127.0.0.1:39281/api/whatsapp/status').catch(() => null);
-        if (waRes && waRes.ok) {
-          const waData = await waRes.json();
-          setWhatsAppStatus(waData);
+        if (api.getWhatsappStatus) {
+          const waRes = await api.getWhatsappStatus().catch(() => null);
+          if (waRes?.success && waRes.data) {
+            setWhatsAppStatus(waRes.data);
+          }
         }
       } catch {}
 
       try {
-        const psRes = await fetch('http://127.0.0.1:39281/api/ape/personal-space').catch(
-          () => null,
-        );
-        if (psRes && psRes.ok) {
-          const psData = await psRes.json();
-          if (psData.success && psData.state) setPersonalSpace(psData.state);
+        if (api.getPersonalSpace) {
+          const psRes = await api.getPersonalSpace().catch(() => null);
+          if (psRes?.success && psRes.data?.success && psRes.data.state) {
+            setPersonalSpace(psRes.data.state);
+          }
         }
       } catch {}
     } catch (err: any) {
@@ -191,21 +191,21 @@ export const EnvironmentView: React.FC = () => {
   const handleRearrange = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!rearrangeAction.trim()) return;
+    const api = (window as any).arletexApi || (window as any).api;
+    if (!api?.rearrangePersonalSpace) return;
     try {
-      const res = await fetch('http://127.0.0.1:39281/api/ape/personal-space/rearrange', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: rearrangeAction.trim(),
-          reflection: rearrangeReflection.trim() || 'Arranged in thoughtful contemplation.',
-        }),
+      const res = await api.rearrangePersonalSpace({
+        action: rearrangeAction.trim(),
+        reflection: rearrangeReflection.trim() || 'Arranged in thoughtful contemplation.',
       });
-      if (res.ok) {
+      if (res?.success) {
         setRearrangeAction('');
         setRearrangeReflection('');
         setIsRearranging(false);
         setActionNotice("Arle's study space rearranged.");
         void fetchRealState();
+      } else {
+        setActionNotice(`Arrangement failed: ${res?.error || 'Unknown error'}`);
       }
     } catch (err: any) {
       setActionNotice(`Arrangement failed: ${err.message}`);
@@ -591,7 +591,7 @@ export const EnvironmentView: React.FC = () => {
                     fontFamily: 'var(--font-mono, monospace)',
                   }}
                 >
-                  {activeModel?.resolvedModel?.id || 'Qwen2.5-14B-Instruct-abliterated-v2.Q4_K_M'}
+                  {activeModel?.resolvedModel?.id || 'Arle-9B-Q4_K_M'}
                 </div>
                 <div style={{ fontSize: '11px', color: 'var(--text-muted, #6e7681)' }}>
                   Status:{' '}
@@ -683,36 +683,46 @@ export const EnvironmentView: React.FC = () => {
               <MetricItem
                 label="Unified RAM Allocation"
                 value={
-                  telemetry?.ramUsedMb
-                    ? `${(telemetry.ramUsedMb / 1024).toFixed(1)} GB / ${(telemetry.ramTotalMb / 1024).toFixed(1)} GB`
-                    : '18.4 GB / 24.0 GB'
+                  telemetry?.memory?.totalBytes
+                    ? `${(telemetry.memory.usedBytes / (1024 ** 3)).toFixed(1)} GB / ${(telemetry.memory.totalBytes / (1024 ** 3)).toFixed(1)} GB`
+                    : telemetry?.ramUsedMb
+                      ? `${(telemetry.ramUsedMb / 1024).toFixed(1)} GB / ${(telemetry.ramTotalMb / 1024).toFixed(1)} GB`
+                      : 'Unavailable'
                 }
-                subtext="24GB LPDDR5X-7500 Unified Memory"
-                provenance={telemetry ? 'measured' : 'unavailable'}
+                subtext="Unified System Memory"
+                provenance={telemetry?.memory?.totalBytes ? 'measured' : 'unavailable'}
                 timestamp={telemetry?.timestamp}
               />
 
               <MetricItem
                 label="CPU Compute Load"
                 value={
-                  telemetry?.cpuUsagePercent !== undefined
-                    ? `${telemetry.cpuUsagePercent.toFixed(1)}%`
-                    : '14.2%'
+                  telemetry?.cpu?.usagePercent !== undefined
+                    ? `${telemetry.cpu.usagePercent.toFixed(1)}%`
+                    : telemetry?.cpuUsagePercent !== undefined
+                      ? `${telemetry.cpuUsagePercent.toFixed(1)}%`
+                      : 'Unavailable'
                 }
-                subtext="AMD Ryzen Z1 Extreme (8C / 16T Zen 4)"
-                provenance={telemetry ? 'measured' : 'unavailable'}
+                subtext={telemetry?.cpu?.model || 'Host Processor'}
+                provenance={
+                  telemetry?.cpu?.usagePercent !== undefined || telemetry?.cpuUsagePercent !== undefined
+                    ? 'measured'
+                    : 'unavailable'
+                }
                 timestamp={telemetry?.timestamp}
               />
 
               <MetricItem
                 label="Host Battery & Power"
                 value={
-                  telemetry?.batteryLevelPercent !== undefined
-                    ? `${telemetry.batteryLevelPercent}%`
-                    : 'AC Connected'
+                  telemetry?.battery?.percent !== undefined && telemetry.battery.percent !== null
+                    ? `${telemetry.battery.percent}%${telemetry.battery.isCharging ? ' (Charging)' : ''}`
+                    : telemetry?.batteryLevelPercent !== undefined
+                      ? `${telemetry.batteryLevelPercent}%`
+                      : 'Unavailable'
                 }
-                subtext="80Wh Battery Subsystem"
-                provenance={telemetry ? 'measured' : 'unavailable'}
+                subtext="Battery Subsystem"
+                provenance={telemetry?.battery?.available ? 'measured' : 'unavailable'}
                 timestamp={telemetry?.timestamp}
               />
 
@@ -775,8 +785,8 @@ export const EnvironmentView: React.FC = () => {
                     color: 'var(--text-primary, #f0f6fc)',
                   }}
                 >
-                  Mood: {apeState?.mood || 'attentive'} | Emotion:{' '}
-                  {apeState?.primaryEmotion || 'interested'}
+                  Mood: {apeState?.currentMood || apeState?.mood || 'unavailable'} | Emotion:{' '}
+                  {apeState?.activeEmotions?.[0]?.emotionId || apeState?.primaryEmotion || 'none'}
                 </div>
                 <div
                   style={{
@@ -785,9 +795,10 @@ export const EnvironmentView: React.FC = () => {
                     lineHeight: 1.5,
                   }}
                 >
-                  PAD Coordinates: V: {apeState?.padCoordinates?.pleasure?.toFixed(2) || '0.62'} |
-                  A: {apeState?.padCoordinates?.arousal?.toFixed(2) || '0.35'} | D:{' '}
-                  {apeState?.padCoordinates?.dominance?.toFixed(2) || '0.50'}
+                  PAD Coordinates: V:{' '}
+                  {(apeState?.pad?.valence ?? apeState?.padCoordinates?.pleasure)?.toFixed(2) ?? '—'} |
+                  A: {(apeState?.pad?.arousal ?? apeState?.padCoordinates?.arousal)?.toFixed(2) ?? '—'} | D:{' '}
+                  {(apeState?.pad?.dominance ?? apeState?.padCoordinates?.dominance)?.toFixed(2) ?? '—'}
                 </div>
                 <div
                   style={{

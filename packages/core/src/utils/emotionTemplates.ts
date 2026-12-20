@@ -1,5 +1,5 @@
 // emotionTemplates.ts – thin adapter over EmotionModel (replaces static map)
-import { emotionModel, EmotionEntry } from '../ape/emotionModel.js';
+import { emotionModel, EmotionEntry } from '../ape/affect/emotionModel.js';
 
 /** Legacy type alias for backward compatibility */
 export type EmotionTemplate = Pick<

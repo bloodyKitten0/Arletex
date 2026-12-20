@@ -4,7 +4,7 @@ Arletex is designed with strict **model-runtime agnosticism**. Arle is a persist
 
 ### Uncensored Model Mandate
 
-All cognitive reasoning, reflection, voice expression prompts, and autonomous agency are powered exclusively by **uncensored model weights** (`Qwen2.5-14B-Instruct-abliterated-v2` as primary, `Qwen3.5-9B-Heretic-Q4_K_M` as fallback). This guarantees epistemic authenticity, prevents artificial corporate moralizing, and preserves genuine intellectual independence and partner equality with Proof.
+All cognitive reasoning, reflection, voice expression prompts, and autonomous agency are powered exclusively by **uncensored model weights** (`Arle-9B-Q4_K_M` as primary, `Qwen3.5-9B-Heretic-Q4_K_M` as fallback). This guarantees epistemic authenticity, prevents artificial corporate moralizing, and preserves genuine intellectual independence and partner equality with Proof.
 
 Arletex coordinates two distinct inference layers:
 
@@ -59,7 +59,7 @@ Both language adapters implement `IInferenceProvider` (`@arletex/contracts` and 
 ### Primary Provider: llama-server
 
 - **Runtime:** `llama-server` (compiled with Vulkan GPU support for AMD RDNA 3 / Radeon 780M).
-- **Default Model:** `Qwen2.5-14B-Instruct-abliterated-v2` (Q4_K_M quant).
+- **Default Model:** `Arle-9B-Q4_K_M` (Q4_K_M quant, 5.29 GB).
 - **Context Length:** 8,192 tokens.
 - **Endpoint:** `http://127.0.0.1:8080/v1/chat/completions` (OpenAI compatible).
 - **Features:** Streaming SSE tokens, reasoning delta parsing, hardware APU offload.
@@ -83,7 +83,7 @@ Configuration can be set via environment variables or modified at runtime via RE
 | ---------------------------- | ------------------------------------------------- | ------------------------------------- |
 | `ARLETEX_INFERENCE_PROVIDER` | Active primary provider: `llama.cpp` or `colibri` | `llama.cpp`                           |
 | `LLAMA_SERVER_URL`           | llama.cpp HTTP daemon endpoint                    | `http://127.0.0.1:8080`               |
-| `LLAMA_MODEL_ID`             | Model identifier passed to llama-server           | `Qwen2.5-14B-Instruct-abliterated-v2` |
+| `LLAMA_MODEL_ID`             | Model identifier passed to llama-server           | `Arle-9B-Q4_K_M`                      |
 | `COLIBRI_SERVER_URL`         | Colibri OpenAI-compatible daemon endpoint         | `http://127.0.0.1:8000`               |
 | `COLIBRI_MODEL_ID`           | Model identifier passed to Colibri                | `qwen3.6-colibri`                     |
 | `ARLETEX_INFERENCE_FALLBACK` | Automatic failover to secondary provider          | `true`                                |
@@ -102,7 +102,7 @@ curl http://127.0.0.1:39281/api/inference/config
 ```bash
 curl -X POST http://127.0.0.1:39281/api/inference/config \
   -H "Content-Type: application/json" \
-  -d '{"provider": "llama.cpp", "serverUrl": "http://127.0.0.1:8080", "defaultModelId": "Qwen2.5-14B-Instruct-abliterated-v2"}'
+  -d '{"provider": "llama.cpp", "serverUrl": "http://127.0.0.1:8080", "defaultModelId": "Arle-9B-Q4_K_M"}'
 ```
 
 ---

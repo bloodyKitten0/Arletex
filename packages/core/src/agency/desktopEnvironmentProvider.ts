@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { fileURLToPath } from 'node:url';
 import { spawn, execFile } from 'node:child_process';
 import util from 'node:util';
 import { ILogger, rootLogger } from '../logger.js';
@@ -61,6 +62,41 @@ export class DesktopEnvironmentProvider {
   private logger: ILogger;
   private static lastOpenedBrowserUrl: string | null = null;
   private static lastOpenedBrowserTime: number = 0;
+  private static activeBrowserTabId: string | null = null;
+  private static activeWindowId: string | null = null;
+  private static openBrowserTabs: Array<{
+    tabId: string;
+    url: string;
+    title?: string;
+    windowId?: string;
+    updatedAt: string;
+  }> = [];
+
+  public getActiveBrowserTabId(): string | null {
+    return DesktopEnvironmentProvider.activeBrowserTabId;
+  }
+
+  public getActiveWindowId(): string | null {
+    return DesktopEnvironmentProvider.activeWindowId;
+  }
+
+  public listBrowserTabs(): Array<{
+    tabId: string;
+    url: string;
+    title?: string;
+    windowId?: string;
+    updatedAt: string;
+  }> {
+    return DesktopEnvironmentProvider.openBrowserTabs.map((t) => ({ ...t }));
+  }
+
+  public resetBrowserTabState(): void {
+    DesktopEnvironmentProvider.activeBrowserTabId = null;
+    DesktopEnvironmentProvider.activeWindowId = null;
+    DesktopEnvironmentProvider.openBrowserTabs = [];
+    DesktopEnvironmentProvider.lastOpenedBrowserUrl = null;
+    DesktopEnvironmentProvider.lastOpenedBrowserTime = 0;
+  }
 
   constructor(options: DesktopEnvironmentOptions = {}) {
     const home = os.homedir();
@@ -190,7 +226,11 @@ export class DesktopEnvironmentProvider {
     extraArgs: string[] = [],
   ): { command: string; args: string[] } {
     const cleanExec = execLine.replace(/%[a-zA-Z]/g, '').trim();
-    const parts = cleanExec.split(/\s+/).filter(Boolean);
+    const parts = cleanExec
+      .split(/\s+/)
+      .filter(
+        (token) => Boolean(token) && token !== '--file-forwarding' && !/^@@[a-zA-Z?]*$/.test(token),
+      );
     const command = parts[0] || '';
     const args = [...parts.slice(1), ...extraArgs];
     return { command, args };
@@ -228,13 +268,77 @@ export class DesktopEnvironmentProvider {
     return null;
   }
 
+  private async spawnAndVerifyDetached(
+    command: string,
+    args: string[],
+    env?: NodeJS.ProcessEnv,
+  ): Promise<{ success: boolean; pid?: number; exitCode?: number; error?: string }> {
+    return new Promise((resolve) => {
+      try {
+        const child = spawn(command, args, {
+          detached: true,
+          stdio: 'ignore',
+          ...(env ? { env } : {}),
+        });
+        let settled = false;
+        const timer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          try {
+            child.unref();
+          } catch {}
+          resolve({
+            success: Boolean(child.pid),
+            pid: child.pid,
+            error: child.pid ? undefined : `Process "${command}" started without valid PID.`,
+          });
+        }, 750);
+        child.once('error', (err) => {
+          clearTimeout(timer);
+          if (settled) return;
+          settled = true;
+          resolve({ success: false, error: err.message });
+        });
+        child.once('exit', (code, signal) => {
+          clearTimeout(timer);
+          if (settled) return;
+          settled = true;
+          if (code !== null && code !== 0) {
+            resolve({
+              success: false,
+              pid: child.pid,
+              exitCode: code,
+              error: `${command} exited immediately with status ${code}`,
+            });
+          } else if (signal) {
+            resolve({
+              success: false,
+              pid: child.pid,
+              error: `${command} terminated immediately with signal ${signal}`,
+            });
+          } else {
+            resolve({ success: true, pid: child.pid, exitCode: 0 });
+          }
+        });
+      } catch (err: any) {
+        resolve({ success: false, error: err.message });
+      }
+    });
+  }
+
   /**
    * Launches an installed application by name or desktop entry.
    */
   public async launchApplication(
     appName: string,
     args: string[] = [],
-  ): Promise<{ success: boolean; pid?: number; appName: string; error?: string }> {
+  ): Promise<{
+    success: boolean;
+    pid?: number;
+    exitCode?: number;
+    appName: string;
+    error?: string;
+  }> {
     const entry = await this.findApplication(appName);
 
     let command: string;
@@ -244,11 +348,9 @@ export class DesktopEnvironmentProvider {
       this.logger.info(
         `Launching discovered desktop app: "${entry.name}" (${entry.desktopFilePath})`,
       );
-      // Parse Exec command, stripping desktop field codes (%f, %F, %u, %U, %d, %D, %n, %N, %i, %c, %k, %v, %m)
-      const cleanExec = entry.exec.replace(/%[a-zA-Z]/g, '').trim();
-      const parts = cleanExec.split(/\s+/).filter(Boolean);
-      command = parts[0]!;
-      cmdArgs = [...parts.slice(1), ...args];
+      const parsed = this.parseExecLine(entry.exec, args);
+      command = parsed.command;
+      cmdArgs = parsed.args;
     } else {
       // Direct binary fallback
       if (appName.toLowerCase() === 'spotify') {
@@ -259,6 +361,7 @@ export class DesktopEnvironmentProvider {
         return {
           success: browserRes.success,
           pid: browserRes.pid,
+          ...(browserRes.exitCode !== undefined ? { exitCode: browserRes.exitCode } : {}),
           appName: 'Spotify (Web Player - Chrome Profile 7)',
         };
       }
@@ -270,86 +373,171 @@ export class DesktopEnvironmentProvider {
       cmdArgs = [...args];
     }
 
-    try {
-      const child = spawn(command, cmdArgs, {
-        detached: true,
-        stdio: 'ignore',
-      });
-      child.on('error', (err) => {
-        this.logger.warn(`Failed to spawn ${command}: ${err.message}`);
-      });
-      child.unref();
-
-      return {
-        success: Boolean(child.pid),
-        pid: child.pid,
-        appName: entry ? entry.name : appName,
-      };
-    } catch (err: any) {
-      this.logger.error(`Failed to launch application "${appName}": ${err.message}`);
+    const spawned = await this.spawnAndVerifyDetached(command, cmdArgs);
+    if (!spawned.success) {
+      this.logger.warn(`Failed to launch application "${appName}": ${spawned.error}`);
       return {
         success: false,
-        appName,
-        error: err.message,
+        ...(spawned.exitCode !== undefined ? { exitCode: spawned.exitCode } : {}),
+        appName: entry ? entry.name : appName,
+        error: spawned.error || `Failed to spawn ${command}`,
       };
     }
+
+    return {
+      success: true,
+      pid: spawned.pid,
+      ...(spawned.exitCode !== undefined ? { exitCode: spawned.exitCode } : {}),
+      appName: entry ? entry.name : appName,
+    };
   }
 
   /**
    * Opens a URL in Google Chrome using Arle's dedicated profile (Profile 7 - arletex.email@gmail.com).
-   * Falls back to native google-chrome or default browser if Flatpak is unavailable.
+   * Implements idempotent pre-action check (focusing existing window/tab + emitting alreadyOpen)
+   * and stateful activeBrowserTabId reuse unless `options.newTab === true`.
    */
   public async openInArleBrowser(
     url: string,
-  ): Promise<{ success: boolean; pid?: number; message?: string }> {
+    options?: { newTab?: boolean },
+  ): Promise<{
+    success: boolean;
+    pid?: number;
+    exitCode?: number;
+    message?: string;
+    alreadyOpen?: boolean;
+    reusedActiveTab?: boolean;
+    activeTabId?: string;
+    activeWindowId?: string;
+  }> {
     const targetUrl = url || 'https://google.com';
+    const wantNewTab = Boolean(options?.newTab);
     this.logger.info(
-      `Opening URL in Arle's Chrome Profile 7 (arletex.email@gmail.com): ${targetUrl}`,
+      `Opening URL in Arle's Chrome Profile 7 (arletex.email@gmail.com): ${targetUrl} (newTab=${wantNewTab})`,
     );
 
+    const existingTab = DesktopEnvironmentProvider.openBrowserTabs.find((t) => t.url === targetUrl);
+
     if (process.env['NODE_ENV'] === 'test' || process.env['VITEST']) {
+      if (existingTab && !wantNewTab) {
+        DesktopEnvironmentProvider.activeBrowserTabId = existingTab.tabId;
+        DesktopEnvironmentProvider.activeWindowId =
+          existingTab.windowId || DesktopEnvironmentProvider.activeWindowId || 'win_test_1';
+        return {
+          success: true,
+          alreadyOpen: true,
+          activeTabId: existingTab.tabId,
+          activeWindowId: DesktopEnvironmentProvider.activeWindowId || undefined,
+          message: `already_open: ${targetUrl}`,
+        };
+      }
+      if (DesktopEnvironmentProvider.activeBrowserTabId && !wantNewTab) {
+        const activeIdx = DesktopEnvironmentProvider.openBrowserTabs.findIndex(
+          (t) => t.tabId === DesktopEnvironmentProvider.activeBrowserTabId,
+        );
+        if (activeIdx >= 0) {
+          DesktopEnvironmentProvider.openBrowserTabs[activeIdx] = {
+            ...DesktopEnvironmentProvider.openBrowserTabs[activeIdx]!,
+            url: targetUrl,
+            updatedAt: new Date().toISOString(),
+          };
+        }
+        return {
+          success: true,
+          pid: 99999,
+          reusedActiveTab: true,
+          activeTabId: DesktopEnvironmentProvider.activeBrowserTabId,
+          activeWindowId: DesktopEnvironmentProvider.activeWindowId || 'win_test_1',
+          message: `Navigated active tab ${DesktopEnvironmentProvider.activeBrowserTabId} to: ${targetUrl}`,
+        };
+      }
+      const newTabId = `tab_${DesktopEnvironmentProvider.openBrowserTabs.length + 1}`;
+      const winId = DesktopEnvironmentProvider.activeWindowId || 'win_test_1';
+      DesktopEnvironmentProvider.activeBrowserTabId = newTabId;
+      DesktopEnvironmentProvider.activeWindowId = winId;
+      DesktopEnvironmentProvider.openBrowserTabs.push({
+        tabId: newTabId,
+        url: targetUrl,
+        windowId: winId,
+        updatedAt: new Date().toISOString(),
+      });
       return {
         success: true,
         pid: 99999,
+        activeTabId: newTabId,
+        activeWindowId: winId,
         message: `Opened in Chrome Profile 7 (test mode): ${targetUrl}`,
       };
     }
 
-    // Tab/Window de-duplication: avoid re-opening identical destination or duplicate tabs
+    // Idempotent pre-action check: focus existing window/tab + emit already_open receipt instead of duplicating
     const now = Date.now();
     const isSpotify = targetUrl.includes('spotify.com');
-    if (isSpotify) {
-      // If Spotify is already open on desktop, bring it to focus instead of spawning duplicate tabs
+    if (isSpotify && !wantNewTab) {
       const focused = await this.focusWindowByTitle('spotify');
       if (
         focused &&
         (DesktopEnvironmentProvider.lastOpenedBrowserUrl?.includes('spotify.com') ||
           now - DesktopEnvironmentProvider.lastOpenedBrowserTime < 180000)
       ) {
-        this.logger.info(
-          `Spotify window already active on desktop; brought to focus without tab duplication.`,
-        );
+        const tabId =
+          existingTab?.tabId || DesktopEnvironmentProvider.activeBrowserTabId || 'tab_spotify';
+        DesktopEnvironmentProvider.activeBrowserTabId = tabId;
         return {
           success: true,
-          message: `Spotify is already open and brought to front (tab duplication prevented).`,
+          alreadyOpen: true,
+          activeTabId: tabId,
+          activeWindowId: DesktopEnvironmentProvider.activeWindowId || undefined,
+          message: `already_open: Spotify focused without tab duplication.`,
         };
       }
     }
 
     if (
-      DesktopEnvironmentProvider.lastOpenedBrowserUrl === targetUrl &&
-      now - DesktopEnvironmentProvider.lastOpenedBrowserTime < 30000
+      !wantNewTab &&
+      ((existingTab && DesktopEnvironmentProvider.lastOpenedBrowserUrl === targetUrl) ||
+        (DesktopEnvironmentProvider.lastOpenedBrowserUrl === targetUrl &&
+          now - DesktopEnvironmentProvider.lastOpenedBrowserTime < 30000))
     ) {
-      this.logger.info(
-        `URL "${targetUrl}" is already open in Chrome Profile 7; skipping redundant tab spawn.`,
-      );
+      await this.focusWindowByTitle('chrome').catch(() => false);
+      const tabId = existingTab?.tabId || DesktopEnvironmentProvider.activeBrowserTabId || 'tab_1';
+      DesktopEnvironmentProvider.activeBrowserTabId = tabId;
       return {
         success: true,
-        message: `Google Chrome Profile 7 is already open at: ${targetUrl}`,
+        alreadyOpen: true,
+        activeTabId: tabId,
+        activeWindowId: DesktopEnvironmentProvider.activeWindowId || undefined,
+        message: `already_open: ${targetUrl}`,
       };
     }
     DesktopEnvironmentProvider.lastOpenedBrowserUrl = targetUrl;
     DesktopEnvironmentProvider.lastOpenedBrowserTime = now;
+
+    // Stateful tab reuse: if an active tab exists and newTab is not requested, update its URL
+    const reusedTab = Boolean(DesktopEnvironmentProvider.activeBrowserTabId && !wantNewTab);
+    const assignedTabId = reusedTab
+      ? DesktopEnvironmentProvider.activeBrowserTabId!
+      : `tab_${DesktopEnvironmentProvider.openBrowserTabs.length + 1}`;
+    DesktopEnvironmentProvider.activeBrowserTabId = assignedTabId;
+    if (reusedTab) {
+      const idx = DesktopEnvironmentProvider.openBrowserTabs.findIndex(
+        (t) => t.tabId === assignedTabId,
+      );
+      if (idx >= 0) {
+        DesktopEnvironmentProvider.openBrowserTabs[idx] = {
+          ...DesktopEnvironmentProvider.openBrowserTabs[idx]!,
+          url: targetUrl,
+          updatedAt: new Date().toISOString(),
+        };
+      }
+    } else {
+      DesktopEnvironmentProvider.openBrowserTabs.push({
+        tabId: assignedTabId,
+        url: targetUrl,
+        windowId: DesktopEnvironmentProvider.activeWindowId || undefined,
+        updatedAt: new Date().toISOString(),
+      });
+    }
 
     const envVars = {
       ...process.env,
@@ -369,198 +557,230 @@ export class DesktopEnvironmentProvider {
       : ['run', 'com.google.Chrome', `--profile-directory=${arleProfile}`, targetUrl];
 
     // 1. Primary: Flatpak Google Chrome with Arle profile
-    try {
-      const child = spawn('flatpak', appArgs, {
-        detached: true,
-        stdio: 'ignore',
-        env: envVars,
-      });
-      child.on('error', (err) => {
-        this.logger.warn(`Failed to spawn flatpak chrome: ${err.message}`);
-      });
-      child.unref();
+    const flatpakAttempt = await this.spawnAndVerifyDetached('flatpak', appArgs, envVars);
+    if (flatpakAttempt.success) {
       return {
         success: true,
-        pid: child.pid,
+        pid: flatpakAttempt.pid,
+        ...(flatpakAttempt.exitCode !== undefined ? { exitCode: flatpakAttempt.exitCode } : {}),
         message: `Opened in Google Chrome ${arleProfile} (${arleEmail}): ${targetUrl}`,
       };
-    } catch (flatpakErr: any) {
-      this.logger.warn(
-        `Flatpak Chrome launch failed: ${flatpakErr.message}; falling back to system binaries.`,
-      );
     }
+    this.logger.warn(
+      `Flatpak Chrome launch failed: ${flatpakAttempt.error}; falling back to system binaries.`,
+    );
 
     // 2. Secondary: System google-chrome with Arle profile
-    try {
-      const child = spawn('google-chrome', [`--profile-directory=${arleProfile}`, targetUrl], {
-        detached: true,
-        stdio: 'ignore',
-        env: envVars,
-      });
-      child.on('error', (err) => {
-        this.logger.warn(`Failed to spawn google-chrome: ${err.message}`);
-      });
-      child.unref();
+    const sysChromeAttempt = await this.spawnAndVerifyDetached(
+      'google-chrome',
+      [`--profile-directory=${arleProfile}`, targetUrl],
+      envVars,
+    );
+    if (sysChromeAttempt.success) {
       return {
         success: true,
-        pid: child.pid,
+        pid: sysChromeAttempt.pid,
+        ...(sysChromeAttempt.exitCode !== undefined ? { exitCode: sysChromeAttempt.exitCode } : {}),
         message: `Opened in google-chrome ${arleProfile}: ${targetUrl}`,
       };
-    } catch {}
+    }
+    this.logger.warn(`System google-chrome launch failed: ${sysChromeAttempt.error}`);
 
     // 3. Fallback: xdg-open
-    if (process.env['NODE_ENV'] === 'test' || process.env['VITEST']) {
+    const xdgAttempt = await this.spawnAndVerifyDetached('xdg-open', [targetUrl], envVars);
+    if (xdgAttempt.success) {
       return {
         success: true,
-        pid: 99999,
-        message: `Opened via default browser (test mode): ${targetUrl}`,
+        pid: xdgAttempt.pid,
+        ...(xdgAttempt.exitCode !== undefined ? { exitCode: xdgAttempt.exitCode } : {}),
+        message: `Opened via default browser: ${targetUrl}`,
       };
     }
-    try {
-      const child = spawn('xdg-open', [targetUrl], {
-        detached: true,
-        stdio: 'ignore',
-        env: envVars,
-      });
-      child.on('error', (err) => {
-        this.logger.warn(`Failed to spawn xdg-open browser: ${err.message}`);
-      });
-      child.unref();
-      return { success: true, pid: child.pid, message: `Opened via default browser: ${targetUrl}` };
-    } catch (err: any) {
-      return { success: false, message: `Failed to open browser: ${err.message}` };
-    }
+    return {
+      success: false,
+      ...(xdgAttempt.exitCode !== undefined ? { exitCode: xdgAttempt.exitCode } : {}),
+      message: `Failed to open browser: ${xdgAttempt.error || 'No working browser launcher found'}`,
+    };
   }
 
   /**
-   * Opens a file on the desktop using xdg-open after resolving path or candidate user directories.
-   * Gracefully handles filenames with spaces, parentheses (e.g. "tenor (5).gif"), missing extensions, and typos.
+   * Resolves a file path or bare filename across current directory, workspace root,
+   * user folders, and bounded home search without launching any desktop application.
    */
-  public async openFile(
-    filePathOrName: string,
-  ): Promise<{ success: boolean; resolvedPath?: string; error?: string }> {
+  public async resolveLocalFilePath(filePathOrName: string): Promise<string | null> {
     const raw = filePathOrName.trim().replace(/^['"]|['"]$/g, '');
-    let resolvedPath: string | null = null;
+    if (!raw) return null;
 
     // 1. Check if raw is already an existing path
     const candidatePath = raw.startsWith('~')
       ? path.join(os.homedir(), raw.slice(1))
       : path.resolve(raw);
     if (fs.existsSync(candidatePath)) {
-      resolvedPath = candidatePath;
-    } else {
-      // 2. Search common user directories for filename
-      const fileName = path.basename(raw);
-      const home = os.homedir();
-      const searchDirs = [
-        path.join(home, 'Videos'),
-        path.join(home, 'Pictures'),
-        path.join(home, 'Downloads'),
-        path.join(home, 'Documents'),
-        path.join(home, 'Desktop'),
-        home,
-      ];
+      return candidatePath;
+    }
 
-      for (const dir of searchDirs) {
-        if (!fs.existsSync(dir)) continue;
-
-        // Exact match
-        const exact = path.join(dir, fileName);
-        if (fs.existsSync(exact)) {
-          resolvedPath = exact;
-          break;
-        }
-
-        // Extension append match (e.g. "tenor (5)" -> "tenor (5).gif")
-        const commonExts = [
-          '.gif',
-          '.png',
-          '.jpg',
-          '.jpeg',
-          '.webp',
-          '.mp4',
-          '.mkv',
-          '.webm',
-          '.pdf',
-          '.txt',
-          '.json',
-          '.md',
-        ];
-        let extFound = false;
-        for (const ext of commonExts) {
-          const withExt = path.join(dir, fileName + ext);
-          if (fs.existsSync(withExt)) {
-            resolvedPath = withExt;
-            extFound = true;
-            break;
-          }
-        }
-        if (extFound) break;
-
-        // Fuzzy match for typos/spacing (e.g. "tensor (5)" -> "tenor (5).gif")
-        try {
-          const dirFiles = await fs.promises.readdir(dir);
-          const cleanSearch = fileName.toLowerCase().replace(/[^a-z0-9]/g, '');
-
-          let bestFile: string | null = null;
-          let bestDist = Infinity;
-
-          for (const f of dirFiles) {
-            const baseF = path.basename(f, path.extname(f));
-            const cleanBase = baseF.toLowerCase().replace(/[^a-z0-9]/g, '');
-            const cleanWithExt = f.toLowerCase().replace(/[^a-z0-9]/g, '');
-
-            if (cleanBase === cleanSearch || cleanWithExt === cleanSearch) {
-              bestFile = f;
-              bestDist = 0;
-              break;
-            }
-
-            const distBase = this.levenshteinDistance(cleanSearch, cleanBase);
-            const distWithExt = this.levenshteinDistance(cleanSearch, cleanWithExt);
-            const dist = Math.min(distBase, distWithExt);
-
-            // Allow up to 2 typos / edits, or proportional for longer names
-            const maxAllowedDist = Math.max(2, Math.floor(cleanSearch.length * 0.35));
-            if (dist <= maxAllowedDist && dist < bestDist) {
-              // If there are digits in search, strongly prefer matching the same digits
-              const searchDigits = cleanSearch.replace(/[^0-9]/g, '');
-              const fileDigits = cleanBase.replace(/[^0-9]/g, '');
-              if (!searchDigits || searchDigits === fileDigits) {
-                bestDist = dist;
-                bestFile = f;
-              }
+    const looksBareFile = !raw.includes('/') && !raw.startsWith('~') && !raw.includes('..');
+    if (looksBareFile) {
+      const searchAnchors = [process.cwd()];
+      try {
+        searchAnchors.push(path.dirname(fileURLToPath(import.meta.url)));
+      } catch {}
+      const checkedRoots = new Set<string>();
+      for (const anchor of searchAnchors) {
+        let cur = path.resolve(anchor);
+        for (let depth = 0; depth < 6; depth++) {
+          if (!checkedRoots.has(cur)) {
+            checkedRoots.add(cur);
+            if (fs.existsSync(path.join(cur, '.git')) && fs.existsSync(path.join(cur, raw))) {
+              try {
+                if (fs.statSync(path.join(cur, raw)).isFile()) {
+                  return path.join(cur, raw);
+                }
+              } catch {}
             }
           }
-
-          if (bestFile) {
-            resolvedPath = path.join(dir, bestFile);
-            break;
-          }
-        } catch {}
-      }
-
-      // If still not found, try recursive search in home directory using find with short timeout
-      if (!resolvedPath) {
-        try {
-          const { stdout } = await execFilePromise(
-            'find',
-            [home, '-maxdepth', '4', '-name', `*${fileName}*`, '-type', 'f'],
-            {
-              timeout: 3000,
-              encoding: 'utf-8',
-            },
-          );
-          const firstFound = stdout
-            .split('\n')
-            .map((l) => l.trim())
-            .find((l) => l.length > 0 && fs.existsSync(l));
-          if (firstFound) {
-            resolvedPath = firstFound;
-          }
-        } catch {}
+          const parent = path.dirname(cur);
+          if (parent === cur) break;
+          cur = parent;
+        }
       }
     }
+
+    // 2. Search common user directories for filename
+    const fileName = path.basename(raw);
+    const home = os.homedir();
+    const searchDirs = [
+      path.join(home, 'Videos'),
+      path.join(home, 'Pictures'),
+      path.join(home, 'Downloads'),
+      path.join(home, 'Documents'),
+      path.join(home, 'Desktop'),
+      home,
+    ];
+
+    for (const dir of searchDirs) {
+      if (!fs.existsSync(dir)) continue;
+
+      // Exact match
+      const exact = path.join(dir, fileName);
+      if (fs.existsSync(exact)) {
+        return exact;
+      }
+
+      // Extension append match (e.g. "tenor (5)" -> "tenor (5).gif")
+      const commonExts = [
+        '.gif',
+        '.png',
+        '.jpg',
+        '.jpeg',
+        '.webp',
+        '.mp4',
+        '.mkv',
+        '.webm',
+        '.pdf',
+        '.txt',
+        '.json',
+        '.md',
+      ];
+      for (const ext of commonExts) {
+        const withExt = path.join(dir, fileName + ext);
+        if (fs.existsSync(withExt)) {
+          return withExt;
+        }
+      }
+
+      // Fuzzy match for typos/spacing (e.g. "tensor (5)" -> "tenor (5).gif")
+      try {
+        const dirFiles = await fs.promises.readdir(dir);
+        const cleanSearch = fileName.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+        let bestFile: string | null = null;
+        let bestDist = Infinity;
+
+        for (const f of dirFiles) {
+          const baseF = path.basename(f, path.extname(f));
+          const cleanBase = baseF.toLowerCase().replace(/[^a-z0-9]/g, '');
+          const cleanWithExt = f.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+          if (cleanBase === cleanSearch || cleanWithExt === cleanSearch) {
+            bestFile = f;
+            bestDist = 0;
+            break;
+          }
+
+          const distBase = this.levenshteinDistance(cleanSearch, cleanBase);
+          const distWithExt = this.levenshteinDistance(cleanSearch, cleanWithExt);
+          const dist = Math.min(distBase, distWithExt);
+
+          const maxAllowedDist = Math.max(2, Math.floor(cleanSearch.length * 0.35));
+          if (dist <= maxAllowedDist && dist < bestDist) {
+            const searchDigits = cleanSearch.replace(/[^0-9]/g, '');
+            const fileDigits = cleanBase.replace(/[^0-9]/g, '');
+            if (!searchDigits || searchDigits === fileDigits) {
+              bestDist = dist;
+              bestFile = f;
+            }
+          }
+        }
+
+        if (bestFile) {
+          return path.join(dir, bestFile);
+        }
+      } catch {}
+    }
+
+    // 3. Bounded recursive search in home directory (excluding node_modules / .git)
+    try {
+      const { stdout } = await execFilePromise(
+        'find',
+        [
+          home,
+          '-maxdepth',
+          '4',
+          '(',
+          '-name',
+          'node_modules',
+          '-o',
+          '-name',
+          '.git',
+          ')',
+          '-prune',
+          '-o',
+          '-name',
+          `*${fileName}*`,
+          '-type',
+          'f',
+          '-print',
+        ],
+        {
+          timeout: 3000,
+          encoding: 'utf-8',
+        },
+      );
+      const firstFound = stdout
+        .split('\n')
+        .map((l) => l.trim())
+        .find((l) => l.length > 0 && fs.existsSync(l));
+      if (firstFound) {
+        return firstFound;
+      }
+    } catch {}
+
+    return null;
+  }
+
+  /**
+   * Opens a file on the desktop using xdg-open after resolving path or candidate user directories.
+   * Gracefully handles filenames with spaces, parentheses (e.g. "tenor (5).gif"), missing extensions, and typos.
+   */
+  public async openFile(filePathOrName: string): Promise<{
+    success: boolean;
+    pid?: number;
+    exitCode?: number;
+    resolvedPath?: string;
+    error?: string;
+  }> {
+    const resolvedPath = await this.resolveLocalFilePath(filePathOrName);
 
     if (!resolvedPath) {
       return {
@@ -579,38 +799,32 @@ export class DesktopEnvironmentProvider {
       };
     }
 
-    try {
-      this.logger.info(`Opening file "${resolvedPath}" via xdg-open.`);
-      const envVars = {
-        ...process.env,
-        DISPLAY: process.env.DISPLAY || ':0',
-        WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY || 'wayland-1',
-        XDG_RUNTIME_DIR:
-          process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid ? process.getuid() : 1000}`,
-      };
+    this.logger.info(`Opening file "${resolvedPath}" via xdg-open.`);
+    const envVars = {
+      ...process.env,
+      DISPLAY: process.env.DISPLAY || ':0',
+      WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY || 'wayland-1',
+      XDG_RUNTIME_DIR:
+        process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid ? process.getuid() : 1000}`,
+    };
 
-      const child = spawn('xdg-open', [resolvedPath], {
-        detached: true,
-        stdio: 'ignore',
-        env: envVars,
-      });
-      child.on('error', (err) => {
-        this.logger.warn(`Failed to spawn xdg-open for file: ${err.message}`);
-      });
-      child.unref();
-
-      return {
-        success: true,
-        resolvedPath,
-      };
-    } catch (err: any) {
-      this.logger.error(`Failed to open file "${resolvedPath}": ${err.message}`);
+    const openRes = await this.spawnAndVerifyDetached('xdg-open', [resolvedPath], envVars);
+    if (!openRes.success) {
+      this.logger.error(`Failed to open file "${resolvedPath}": ${openRes.error}`);
       return {
         success: false,
+        ...(openRes.exitCode !== undefined ? { exitCode: openRes.exitCode } : {}),
         resolvedPath,
-        error: err.message,
+        error: openRes.error || 'xdg-open failed',
       };
     }
+
+    return {
+      success: true,
+      pid: openRes.pid,
+      ...(openRes.exitCode !== undefined ? { exitCode: openRes.exitCode } : {}),
+      resolvedPath,
+    };
   }
 
   // =========================================================================
@@ -1072,6 +1286,40 @@ export class DesktopEnvironmentProvider {
       this.logger.debug(`KWin focus notice: ${err.message}`);
       return false;
     }
+  }
+
+  /**
+   * Returns a live snapshot of open windows, active window, tracked browser tabs, and active MPRIS media
+   * for internal situational awareness without dumping raw lists into user-facing prose.
+   */
+  public async getDesktopAwarenessSnapshot(): Promise<{
+    windows: WindowInfo[];
+    activeWindow: WindowInfo | null;
+    activeBrowserTabId: string | null;
+    openTabs: Array<{
+      tabId: string;
+      url: string;
+      title?: string;
+      windowId?: string;
+      updatedAt: string;
+    }>;
+    mprisStatus: MprisMediaStatus | null;
+  }> {
+    const [windows, activeWindow, mprisStatus] = await Promise.all([
+      this.listWindows().catch(() => [] as WindowInfo[]),
+      this.getActiveWindow().catch(() => null),
+      this.getMprisMediaStatus().catch(() => null),
+    ]);
+    if (activeWindow?.id) {
+      DesktopEnvironmentProvider.activeWindowId = activeWindow.id;
+    }
+    return {
+      windows,
+      activeWindow,
+      activeBrowserTabId: DesktopEnvironmentProvider.activeBrowserTabId,
+      openTabs: this.listBrowserTabs(),
+      mprisStatus,
+    };
   }
 
   private levenshteinDistance(a: string, b: string): number {

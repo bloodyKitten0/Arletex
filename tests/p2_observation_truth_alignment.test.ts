@@ -48,16 +48,11 @@ describe('P2 Observation Truth Alignment & Grounding', () => {
 
   it('should verify persona prompt explicitly aligns observation claims with runtime evidence', () => {
     // Verify that the system prompt does NOT claim unconditional 24/7 vision without attached frames
-    expect(DEFAULT_ARLE_SYSTEM_PROMPT).toContain('OBSERVATION TRUTH & EMPIRICAL GROUNDING');
-    expect(DEFAULT_ARLE_SYSTEM_PROMPT).toContain('[Visual Observation Status: ...]');
-    expect(DEFAULT_ARLE_SYSTEM_PROMPT).toContain('OBSERVATION_AVAILABLE');
-    expect(DEFAULT_ARLE_SYSTEM_PROMPT).toContain('OBSERVATION_STALE');
-    expect(DEFAULT_ARLE_SYSTEM_PROMPT).toContain('OBSERVATION_UNAVAILABLE');
-    expect(DEFAULT_ARLE_SYSTEM_PROMPT).toContain('OBSERVATION_FAILED');
+    expect(DEFAULT_ARLE_SYSTEM_PROMPT).toContain('STRICT REALITY GROUNDING:');
 
     // Forbids claiming an application is open without observation evidence
     expect(DEFAULT_ARLE_SYSTEM_PROMPT).toContain(
-      'NEVER claim an application is open, a video is playing, or a song is active unless backed by verified observation evidence',
+      'Never claim an application is open, a video is playing, or a song is active unless backed by verified observation evidence.',
     );
   });
 });

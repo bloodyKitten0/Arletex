@@ -14,7 +14,7 @@ import {
 import type Database from 'better-sqlite3';
 import { MemoryExperienceSync, rootLogger } from '@arletex/core';
 import { AgencyTask, AgencyPlan, VerificationResult, AgencyObservation } from '@arletex/contracts';
-import { syncHistoricalMemories } from '../apps/desktop/src/backend/historicalMemorySync.js';
+import { syncHistoricalMemories } from '../apps/desktop/src/backend/services/historicalMemorySync.js';
 
 describe('Milestone 3 — Memory Integrity (Priority III)', () => {
   let tempDir: string;

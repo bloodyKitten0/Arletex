@@ -435,6 +435,16 @@ describe('Milestone 07 — Embodiment and Interoception', () => {
           swapUsedBytes: 6 * 1024 ** 3,
           swapUsagePercent: 75.0,
         },
+        gpu: {
+          available: true,
+          name: 'AMD Radeon 780M (Vulkan Unified)',
+          usagePercent: 85,
+          temperatureC: 76,
+          vramTotalBytes: 8 * 1024 ** 3,
+          vramUsedBytes: 6.5 * 1024 ** 3,
+          vramFreeBytes: 1.5 * 1024 ** 3,
+          powerWatts: 45,
+        },
       },
       workloadOverride: {
         activeInferenceStreams: 3,

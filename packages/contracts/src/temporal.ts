@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 // ==========================================
-// Milestone 04: Temporal Cognition Contracts
+// Temporal Cognition Contracts
 // ==========================================
 
 export const TemporalHorizonSchema = z.enum(['past', 'present', 'future']);

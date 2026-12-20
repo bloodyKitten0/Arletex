@@ -116,7 +116,7 @@ describe('P2.4 — Authoritative Model Registry, Inference Configuration & Bench
   describe('2. Configuration Reconciliation & Drift Elimination', () => {
     it('resolves default config to canonical primary model ID and fallback model ID', () => {
       const config = createDefaultConfig();
-      expect(config.inference.defaultModelId).toBe('Qwen2.5-14B-Instruct-abliterated-v2.Q4_K_M');
+      expect(config.inference.defaultModelId).toBe('Arle-9B-Q4_K_M');
       expect(config.inference.fallbackModelId).toBe('Qwen3.5-9B-Heretic-Q4_K_M');
       expect(config.inference.serverUrl).toBe('http://127.0.0.1:8080');
       expect(config.inference.provider).toBe('llama.cpp');

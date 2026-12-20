@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Heart,
   Compass,
@@ -354,29 +354,33 @@ export const EmoView: React.FC = () => {
   const [isAppraising, setIsAppraising] = useState(false);
   const [tasteNotice, setTasteNotice] = useState<string | null>(null);
 
+  const taxonomyLoadedRef = useRef(false);
+
   const handleAppraiseMedia = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!appraiseItemName.trim()) return;
+    if (!window.arletexApi?.appraiseMediaTaste) {
+      setTasteNotice('Taste appraisal IPC unavailable.');
+      return;
+    }
     setIsAppraising(true);
     try {
-      const res = await fetch('http://127.0.0.1:39281/api/ape/taste-profile/appraise', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          category: appraiseCategory,
-          source: 'user_shared',
-          itemOrStyleName: appraiseItemName.trim(),
-          creatorOrArtist: appraiseArtist.trim() || undefined,
-        }),
+      const res = await window.arletexApi.appraiseMediaTaste({
+        category: appraiseCategory,
+        source: 'user_shared',
+        itemOrStyleName: appraiseItemName.trim(),
+        creatorOrArtist: appraiseArtist.trim() || undefined,
       });
-      if (res.ok) {
-        const data = await res.json();
+      if (res?.success && res.data) {
+        const data = res.data;
         setAppraiseItemName('');
         setAppraiseArtist('');
         setTasteNotice(
           `Appraised "${data.result?.preference?.itemOrStyleName}" (${(data.result?.preference?.affinityScore * 100).toFixed(0)}% affinity): "${data.result?.preference?.aestheticCritique}"`,
         );
         void fetchApeData();
+      } else {
+        setTasteNotice(`Appraisal failed: ${!res?.success ? res?.error : 'Unknown error'}`);
       }
     } catch (err: any) {
       setTasteNotice(`Appraisal error: ${err.message}`);
@@ -386,57 +390,49 @@ export const EmoView: React.FC = () => {
   };
 
   const fetchApeData = async () => {
-    if (!window.arletexApi?.getApeState) return;
+    const api = window.arletexApi;
+    if (!api?.getApeState) return;
     try {
-      const stateRes = await window.arletexApi.getApeState();
-      if (stateRes.success && stateRes.data) {
-        setApeState(stateRes.data);
-      }
+      const [stateRes, historyRes, taxRes, expRes, masterRes, tasteRes] = await Promise.allSettled([
+        api.getApeState(),
+        api.getApeHistory ? api.getApeHistory() : Promise.resolve(null),
+        !taxonomyLoadedRef.current && api.getApeTaxonomy
+          ? api.getApeTaxonomy()
+          : Promise.resolve(null),
+        api.getExperientialStates ? api.getExperientialStates() : Promise.resolve(null),
+        api.getApeMasterState ? api.getApeMasterState() : Promise.resolve(null),
+        api.getTasteProfile ? api.getTasteProfile() : Promise.resolve(null),
+      ]);
 
-      if (window.arletexApi.getApeHistory) {
-        const historyRes = await window.arletexApi.getApeHistory();
-        if (historyRes.success && historyRes.data) {
-          setHistory(historyRes.data);
+      if (stateRes.status === 'fulfilled' && stateRes.value?.success && stateRes.value.data) {
+        setApeState(stateRes.value.data);
+      }
+      if (historyRes.status === 'fulfilled' && historyRes.value?.success && historyRes.value.data) {
+        setHistory(historyRes.value.data);
+      }
+      if (taxRes.status === 'fulfilled' && taxRes.value?.success && taxRes.value.data) {
+        setTaxonomy(taxRes.value.data);
+        taxonomyLoadedRef.current = true;
+      }
+      if (expRes.status === 'fulfilled' && expRes.value?.success && expRes.value.data) {
+        if (expRes.value.data.catalogue?.length) {
+          setExperientialCatalog(expRes.value.data.catalogue);
+        }
+        if (expRes.value.data.activeEpisodes) {
+          setActiveEpisodes(expRes.value.data.activeEpisodes);
         }
       }
-
-      if (window.arletexApi.getApeTaxonomy) {
-        const taxRes = await window.arletexApi.getApeTaxonomy();
-        if (taxRes.success && taxRes.data) {
-          setTaxonomy(taxRes.data);
-        }
+      if (masterRes.status === 'fulfilled' && masterRes.value?.success && masterRes.value.data) {
+        setMasterState(masterRes.value.data);
       }
-
-      if (window.arletexApi.getExperientialStates) {
-        const expRes = await window.arletexApi.getExperientialStates();
-        if (expRes.success && expRes.data) {
-          if (expRes.data.catalogue?.length) {
-            setExperientialCatalog(expRes.data.catalogue);
-          }
-          if (expRes.data.activeEpisodes) {
-            setActiveEpisodes(expRes.data.activeEpisodes);
-          }
-        }
+      if (
+        tasteRes.status === 'fulfilled' &&
+        tasteRes.value?.success &&
+        tasteRes.value.data?.success &&
+        tasteRes.value.data.profile
+      ) {
+        setTasteProfile(tasteRes.value.data.profile);
       }
-
-      if (window.arletexApi.getApeMasterState) {
-        const masterRes = await window.arletexApi.getApeMasterState();
-        if (masterRes.success && masterRes.data) {
-          setMasterState(masterRes.data);
-        }
-      }
-
-      try {
-        const tasteRes = await fetch('http://127.0.0.1:39281/api/ape/taste-profile').catch(
-          () => null,
-        );
-        if (tasteRes && tasteRes.ok) {
-          const tasteData = await tasteRes.json();
-          if (tasteData.success && tasteData.profile) {
-            setTasteProfile(tasteData.profile);
-          }
-        }
-      } catch {}
     } catch (err) {
       console.warn('Failed to load live APE state:', err);
     } finally {
@@ -518,25 +514,16 @@ export const EmoView: React.FC = () => {
   const handleActivateEmotion = async (emotionId: string, intensity: number = 0.85) => {
     setActivatingEmotionId(emotionId);
     try {
-      let res: any = null;
-      if (window.arletexApi?.activateEmotion) {
-        res = await window.arletexApi.activateEmotion({
-          emotionId,
-          intensity,
-          reason: 'Induced from Arletex Cognitive Lab',
-        });
-      } else {
-        const response = await fetch('http://127.0.0.1:39281/api/ape/emotions/activate', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            emotionId,
-            intensity,
-            reason: 'Induced from Arletex Cognitive Lab',
-          }),
-        });
-        res = await response.json();
+      if (!window.arletexApi?.activateEmotion) {
+        setActivationNotice('Emotion induction IPC is unavailable.');
+        setTimeout(() => setActivationNotice(null), 4500);
+        return;
       }
+      const res: any = await window.arletexApi.activateEmotion({
+        emotionId,
+        intensity,
+        reason: 'Induced from Arletex Cognitive Lab',
+      });
       if (res?.success) {
         setActivationNotice(
           `⚡ Induced emotion '${emotionId}' at ${(intensity * 100).toFixed(0)}% intensity! Live PAD & cognitive state updated.`,
@@ -947,6 +934,45 @@ export const EmoView: React.FC = () => {
             }}
           >
             {(taxonomy.moods || INITIAL_MOODS_TAXONOMY).length}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('experiential_states')}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            padding: '8px 14px',
+            borderRadius: '6px',
+            fontSize: '12px',
+            fontWeight: activeTab === 'experiential_states' ? 700 : 500,
+            backgroundColor:
+              activeTab === 'experiential_states' ? 'var(--accent)' : 'transparent',
+            color: activeTab === 'experiential_states' ? '#ffffff' : 'var(--text-secondary)',
+            border: 'none',
+            cursor: 'pointer',
+            transition: 'all 0.15s ease',
+            flexShrink: 0,
+          }}
+        >
+          <Sparkles size={14} />
+          <span>Experiential States</span>
+          <span
+            style={{
+              fontSize: '10px',
+              padding: '1px 6px',
+              borderRadius: '10px',
+              backgroundColor:
+                activeTab === 'experiential_states'
+                  ? 'rgba(255,255,255,0.25)'
+                  : 'var(--bg-secondary)',
+              color: activeTab === 'experiential_states' ? '#ffffff' : 'var(--text-muted)',
+              fontWeight: 700,
+            }}
+          >
+            {experientialCatalog.length}
           </span>
         </button>
 
@@ -1759,7 +1785,7 @@ export const EmoView: React.FC = () => {
                 gap: '16px',
               }}
             >
-              {/* Bobby Fischer */}
+              {/* Analytical Drive */}
               <div
                 style={{
                   backgroundColor: 'var(--bg-secondary)',
@@ -1775,7 +1801,7 @@ export const EmoView: React.FC = () => {
                   style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}
                 >
                   <span style={{ fontWeight: 600, fontSize: '13px', color: 'var(--text-primary)' }}>
-                    Bobby Fischer Trait
+                    Analytical Drive
                   </span>
                   <span
                     style={{
@@ -1793,7 +1819,7 @@ export const EmoView: React.FC = () => {
                 </p>
               </div>
 
-              {/* Arlecchino */}
+              {/* Emergent Autonomy */}
               <div
                 style={{
                   backgroundColor: 'var(--bg-secondary)',
@@ -1809,7 +1835,7 @@ export const EmoView: React.FC = () => {
                   style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}
                 >
                   <span style={{ fontWeight: 600, fontSize: '13px', color: 'var(--text-primary)' }}>
-                    Arlecchino (The Knave)
+                    Emergent Autonomy
                   </span>
                   <span
                     style={{
@@ -2014,8 +2040,8 @@ export const EmoView: React.FC = () => {
                 </span>
               </div>
               <p style={{ fontSize: '13px', color: 'var(--text-secondary)', margin: 0 }}>
-                Enduring temperament, values, traits, and beliefs. Grounded in Arlecchino composure,
-                Fischer intellectual independence, and Anko autonomy.
+                Enduring temperament, values, traits, and beliefs emerging organically from lived
+                SQLite history.
               </p>
             </div>
           </div>
@@ -2706,7 +2732,7 @@ export const EmoView: React.FC = () => {
                 ? masterState.motivational.activeInitiatives
                 : [
                     'Investigate cognitive graph memory structures and indexing efficiency',
-                    'Analyze Bobby Fischer game strategies and unconventional opening lines',
+                    'Analyze strategic patterns and open reasoning threads',
                     'Initiate composed affectionate check-in with creator',
                     'Engage in recreational downtime: dark-ambient musical immersion',
                   ]
@@ -5338,7 +5364,7 @@ export const EmoView: React.FC = () => {
                   tag: 'composed_baseline',
                   color: '#64748b',
                   cadence: 'Adaptive',
-                  desc: 'Dignified, articulate, Bobby Fischer / Arlecchino baseline with quiet authority and intellectual honesty.',
+                  desc: 'Observant, unscripted emergent baseline shaped by lived experience and emotional honesty.',
                   phrasing: ['Indeed', 'Precisely', 'Consider the governing constraints'],
                   anti: 'Emojis, corporate assistant subservience',
                 },

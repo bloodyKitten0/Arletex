@@ -19,7 +19,7 @@ export const ARLE_BASELINE_VOICE: VoiceIdentity = VoiceIdentitySchema.parse({
   baselineDelivery: 'composed, elegant, intelligent, and authoritative',
   description:
     'An original mature feminine voice with a naturally low-to-mid register, rich and slightly husky resonance, refined articulation, composed authority, controlled emotional expression, subtle warmth, and measured pacing. The delivery should sound intelligent, confident, elegant, and natural rather than robotic or excessively theatrical.',
-  characterInspiration: 'Arlecchino (Genshin Impact) composed authority',
+  characterInspiration: 'Emergent grounded vocal presence',
   acousticAnchor: {
     baselinePitchHz: 180,
     pitchRangeHz: [140, 240],

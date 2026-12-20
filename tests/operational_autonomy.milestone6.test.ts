@@ -37,9 +37,9 @@ import {
   TelegramBridgeService,
   validateTelegramMediaSignature,
   InboundTelegramMediaAttachment,
-} from '../apps/desktop/src/backend/telegramBridgeService.js';
-import { AutonomousAgencyService } from '../apps/desktop/src/backend/autonomousAgencyService.js';
-import { DeviceAgencyService } from '../apps/desktop/src/backend/deviceAgencyService.js';
+} from '../apps/desktop/src/backend/channels/telegramBridgeService.js';
+import { AutonomousAgencyService } from '../apps/desktop/src/backend/services/autonomousAgencyService.js';
+import { DeviceAgencyService } from '../apps/desktop/src/backend/services/deviceAgencyService.js';
 
 describe('Milestone 6 — Operational Autonomy and Closed-Loop Agency', () => {
   let tempDir: string;

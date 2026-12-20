@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 // ==========================================
-// Milestone 12: Multi-System Memory Contracts
+// Multi-System Memory Contracts
 // Objective: Establish a differentiated memory architecture.
 // Acceptance criteria: Arle must retrieve the correct kind of memory for a given situation
 // and preserve the origin and reliability of remembered information.

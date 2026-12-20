@@ -764,21 +764,31 @@ export class ApeRepository implements IApeRepository {
           startedAt,
         );
       return { claimed: true };
-    } catch {
+    } catch (err: any) {
+      const msg = String(err?.message || err || '');
+      const code = String(err?.code || '');
+      const isConstraintError =
+        code.startsWith('SQLITE_CONSTRAINT') || /UNIQUE constraint|PRIMARY KEY/i.test(msg);
+      if (!isConstraintError) {
+        throw err;
+      }
       // Constraint collision fallback
       const conflict = this.db
         .prepare(
           'SELECT state, result_json FROM cognitive_idempotency_records WHERE idempotency_key = ?',
         )
         .get(record.idempotencyKey) as any;
+      if (!conflict) {
+        throw err;
+      }
       let parsedResult: any = null;
       try {
-        parsedResult = JSON.parse(conflict?.result_json || '{}');
+        parsedResult = JSON.parse(conflict.result_json || '{}');
       } catch {}
       return {
         claimed: false,
         existingRecord: {
-          state: conflict?.state || 'completed',
+          state: conflict.state || 'completed',
           result: parsedResult,
         },
       };

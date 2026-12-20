@@ -45,7 +45,19 @@ export class MigrationRunner {
       });
 
       for (const migration of pending) {
-        runInTransaction(migration);
+        // SQLite ignores PRAGMA foreign_keys = OFF inside a transaction; disable outside
+        // when a migration rebuilds/drops a table so child rows (e.g. memory_embeddings) aren't cascade-wiped.
+        const needsFkOff = /\bDROP\s+TABLE\b/i.test(migration.up);
+        if (needsFkOff) {
+          this.db.pragma('foreign_keys = OFF');
+        }
+        try {
+          runInTransaction(migration);
+        } finally {
+          if (needsFkOff) {
+            this.db.pragma('foreign_keys = ON');
+          }
+        }
       }
 
       this.logger.info('All migrations applied successfully.');

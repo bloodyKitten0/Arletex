@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 // ==========================================
-// Milestone 05: World Model Contracts
+// World Model Contracts
 // ==========================================
 
 export const WorldEntityTypeSchema = z.enum([

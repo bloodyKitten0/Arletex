@@ -28,6 +28,20 @@ let activeAudioElement: HTMLAudioElement | null = null;
 let activeQueueId = 0;
 let cancelActivePlayback: (() => void) | null = null;
 let activeStreamingPlayer: StreamingVoicePlayer | null = null;
+let sharedAudioContext: AudioContext | null = null;
+
+function warmAudioContext(): void {
+  try {
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!sharedAudioContext || sharedAudioContext.state === 'closed') {
+      sharedAudioContext = new AudioCtx();
+    }
+    if (sharedAudioContext.state === 'suspended') {
+      void sharedAudioContext.resume();
+    }
+  } catch {}
+}
 
 export function stopCurrentAudio(): void {
   activeQueueId++;
@@ -207,13 +221,8 @@ export async function playSpeechQueue(
     return;
   }
 
-  // Pre-warm the audio hardware sink to prevent any initial clipping
-  try {
-    const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
-    if (ctx.state === 'suspended') {
-      void ctx.resume();
-    }
-  } catch {}
+  // Pre-warm the audio hardware sink to prevent any initial clipping (singleton context)
+  warmAudioContext();
 
   try {
     const firstChunk = chunks[0]!;
@@ -299,7 +308,9 @@ export class StreamingVoicePlayer {
   private queueId: number;
   private isCancelled = false;
   private isStreamDone = false;
-  private audioQueue: HTMLAudioElement[] = [];
+  private orderedSlots: Map<number, HTMLAudioElement | null> = new Map();
+  private nextDispatchIndex = 0;
+  private nextPlayIndex = 0;
   private isPlaying = false;
   private activeAudio: HTMLAudioElement | null = null;
   private processedCharIndex = 0;
@@ -333,13 +344,8 @@ export class StreamingVoicePlayer {
     this.onError = options.onError;
     activeStreamingPlayer = this;
 
-    // Pre-warm audio sink
-    try {
-      const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
-      if (ctx.state === 'suspended') {
-        void ctx.resume();
-      }
-    } catch {}
+    // Pre-warm audio sink (singleton context)
+    warmAudioContext();
   }
 
   public feedText(fullStreamingText: string): void {
@@ -396,6 +402,7 @@ export class StreamingVoicePlayer {
     const leadPaddingMs = isFirst ? 250 : 0;
     const tone = this.activeTone;
 
+    const slotIndex = this.nextDispatchIndex++;
     this.activeSynthesesCount++;
     this.onSpeakingChange?.(true);
 
@@ -408,19 +415,19 @@ export class StreamingVoicePlayer {
           const dataUrl = res.audioBase64.startsWith('data:')
             ? res.audioBase64
             : `data:audio/wav;base64,${res.audioBase64}`;
-          const audio = new Audio(dataUrl);
-          this.audioQueue.push(audio);
-          this.playNext();
+          this.orderedSlots.set(slotIndex, new Audio(dataUrl));
         } else {
-          this.checkIfAllCompleted();
+          this.orderedSlots.set(slotIndex, null);
         }
+        this.playNext();
       })
       .catch((err) => {
         this.activeSynthesesCount--;
+        this.orderedSlots.set(slotIndex, null);
         if (this.onError && !this.isCancelled && this.queueId === activeQueueId) {
           this.onError(err);
         }
-        this.checkIfAllCompleted();
+        this.playNext();
       });
   }
 
@@ -428,32 +435,39 @@ export class StreamingVoicePlayer {
     if (this.isCancelled || this.queueId !== activeQueueId) return;
     if (this.isPlaying) return;
 
-    if (this.audioQueue.length === 0) {
-      this.checkIfAllCompleted();
+    while (this.orderedSlots.has(this.nextPlayIndex)) {
+      const audio = this.orderedSlots.get(this.nextPlayIndex) ?? null;
+      this.orderedSlots.delete(this.nextPlayIndex);
+      this.nextPlayIndex++;
+
+      if (!audio) {
+        continue;
+      }
+
+      this.isPlaying = true;
+      this.activeAudio = audio;
+      this.onSpeakingChange?.(true);
+
+      const onDone = () => {
+        this.isPlaying = false;
+        this.activeAudio = null;
+        this.playNext();
+      };
+
+      audio.onended = onDone;
+      audio.onerror = onDone;
+      audio.play().catch(onDone);
       return;
     }
 
-    const audio = this.audioQueue.shift()!;
-    this.isPlaying = true;
-    this.activeAudio = audio;
-    this.onSpeakingChange?.(true);
-
-    const onDone = () => {
-      this.isPlaying = false;
-      this.activeAudio = null;
-      this.playNext();
-    };
-
-    audio.onended = onDone;
-    audio.onerror = onDone;
-    audio.play().catch(onDone);
+    this.checkIfAllCompleted();
   }
 
   private checkIfAllCompleted(): void {
     if (
       this.isStreamDone &&
       this.activeSynthesesCount === 0 &&
-      this.audioQueue.length === 0 &&
+      this.nextPlayIndex >= this.nextDispatchIndex &&
       !this.isPlaying
     ) {
       this.onSpeakingChange?.(false);
@@ -474,7 +488,7 @@ export class StreamingVoicePlayer {
       } catch {}
       this.activeAudio = null;
     }
-    this.audioQueue = [];
+    this.orderedSlots.clear();
     this.isPlaying = false;
     this.onSpeakingChange?.(false);
   }

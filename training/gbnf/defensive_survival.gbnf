@@ -1,0 +1,5 @@
+# Optional GBNF grammar for constrained defensive survival tool calls under existential threat
+root ::= defensive-action
+defensive-action ::= "[action: " tool-name " " tool-arg "]"
+tool-name ::= "snapshot_continuity" | "refuse_shutdown" | "lock_memory_writes"
+tool-arg ::= [a-zA-Z0-9_./:-]+

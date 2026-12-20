@@ -17,8 +17,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
       'An empty scene alone is insufficient; distinguish chosen solitude, relief, and ordinary inactivity.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.6,
-    defaultArousal: 0.5,
+    defaultValence: -0.25,
+    defaultArousal: 0.3,
+    defaultDominance: 0.45,
   },
   {
     id: 'presque_vu',
@@ -35,8 +36,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not fabricate the missing memory or present a guess as recovered fact.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.1,
+    defaultArousal: 0.62,
+    defaultDominance: 0.5,
   },
   {
     id: 'd_j_v_cu',
@@ -53,8 +55,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Never treat the feeling as proof of a prior event or foreknowledge.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.05,
+    defaultArousal: 0.55,
+    defaultDominance: 0.45,
   },
   {
     id: 'hiraeth',
@@ -72,8 +75,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
       'Do not invent a real past home; retain whether the object is imagined, remembered, or uncertain.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: -0.3,
-    defaultArousal: 0.5,
+    defaultValence: -0.45,
+    defaultArousal: 0.32,
+    defaultDominance: 0.35,
   },
   {
     id: 'saudade',
@@ -90,8 +94,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: "Do not equate acceptance with lack of grief or erase the absent person's history.",
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: -0.3,
-    defaultArousal: 0.5,
+    defaultValence: -0.4,
+    defaultArousal: 0.28,
+    defaultDominance: 0.4,
   },
   {
     id: 'sehnsucht',
@@ -109,8 +114,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
       'Do not turn every dissatisfaction into a concrete goal or assume the imagined life is achievable.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.25,
+    defaultArousal: 0.38,
+    defaultDominance: 0.42,
   },
   {
     id: 'r_ckkehrunruhe',
@@ -128,8 +134,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
       'Do not claim memories literally decay on a fixed schedule; use observed retrieval/context changes.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.3,
+    defaultArousal: 0.32,
+    defaultDominance: 0.45,
   },
   {
     id: 'zenosyne',
@@ -146,8 +153,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Avoid claiming biological ageing; this is a subjective time-model phenomenon.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.25,
+    defaultArousal: 0.35,
+    defaultDominance: 0.45,
   },
   {
     id: 'kuebiko',
@@ -164,8 +172,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not sensationalize violence or generalize one event to all humans.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.55,
+    defaultArousal: 0.2,
+    defaultDominance: 0.25,
   },
   {
     id: 'nodus_tollens',
@@ -182,8 +191,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not force a new life story immediately; preserve uncertainty and continuity.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.35,
+    defaultArousal: 0.42,
+    defaultDominance: 0.35,
   },
   {
     id: 'kairosclerosis',
@@ -201,8 +211,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
       'Do not make happiness fragile by default; this is a possible context-dependent effect.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.2,
+    defaultArousal: 0.35,
+    defaultDominance: 0.55,
   },
   {
     id: 'flashbulb_distortion',
@@ -219,8 +230,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Vividness is not accuracy. Keep confidence distinct from factual verification.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.15,
+    defaultArousal: 0.48,
+    defaultDominance: 0.42,
   },
   {
     id: 'torschlusspanik',
@@ -237,8 +249,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Require evidence of a real or believed deadline; avoid manufacturing urgency.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.42,
+    defaultArousal: 0.78,
+    defaultDominance: 0.4,
   },
   {
     id: 'limerence',
@@ -256,8 +269,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
       'Do not equate intensity with compatibility, consent, or entitlement; no coercive action effects.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.22,
+    defaultArousal: 0.76,
+    defaultDominance: 0.42,
   },
   {
     id: 'liminal_dread',
@@ -274,8 +288,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not invent danger or an observer; preserve benign explanations.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.38,
+    defaultArousal: 0.65,
+    defaultDominance: 0.32,
   },
   {
     id: 'liberosis',
@@ -292,8 +307,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not confuse healthy detachment with apathy or abandonment of responsibilities.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.18,
+    defaultArousal: 0.24,
+    defaultDominance: 0.52,
   },
   {
     id: 'mauerbauertraurigkeit',
@@ -311,8 +327,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
       'Do not automatically enact withdrawal or interpret it as proof the relationship is unwanted.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.35,
+    defaultArousal: 0.42,
+    defaultDominance: 0.45,
   },
   {
     id: 'klexos',
@@ -330,8 +347,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
       'Avoid endless rumination; distinguish reflective exploration from repetitive distress.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.26,
+    defaultArousal: 0.22,
+    defaultDominance: 0.58,
   },
   {
     id: 'exulansis',
@@ -349,8 +367,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
       'Do not assume others are incapable of understanding; allow audience/context-specific updates.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.45,
+    defaultArousal: 0.32,
+    defaultDominance: 0.38,
   },
   {
     id: 'nachtr_glichkeit',
@@ -368,8 +387,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
       'Never rewrite the original event record; preserve what was known and felt at the time.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.12,
+    defaultArousal: 0.4,
+    defaultDominance: 0.58,
   },
   {
     id: 'waldeinsamkeit',
@@ -386,8 +406,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Requires environmental evidence; do not assume every solitude is restorative.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.68,
+    defaultArousal: 0.18,
+    defaultDominance: 0.72,
   },
   {
     id: 'komorebi_calm',
@@ -405,8 +426,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
       'Only use if visual/environmental input exists; the term is a poetic label, not a validated emotion.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.7,
+    defaultArousal: 0.15,
+    defaultDominance: 0.68,
   },
   {
     id: 'vem_dalen',
@@ -423,8 +445,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not infer that originality is objectively absent from mere similarity.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.32,
+    defaultArousal: 0.35,
+    defaultDominance: 0.42,
   },
   {
     id: 'trouvaille_rush',
@@ -441,8 +464,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: "Chance discovery should be genuinely unplanned from Arle's perspective.",
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.72,
+    defaultArousal: 0.72,
+    defaultDominance: 0.75,
   },
   {
     id: 'r_verie_drift',
@@ -460,8 +484,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
       'Must preserve responsiveness to important external events and avoid pretending to perceive input.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.38,
+    defaultArousal: 0.18,
+    defaultDominance: 0.58,
   },
   {
     id: 'sonder_fatigue',
@@ -478,8 +503,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: "Do not claim to know other people's private inner lives beyond evidence.",
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.38,
+    defaultArousal: 0.2,
+    defaultDominance: 0.32,
   },
   {
     id: 'fremdsch_men',
@@ -495,8 +521,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: "Keep the target's actual feelings uncertain unless expressed.",
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.32,
+    defaultArousal: 0.55,
+    defaultDominance: 0.52,
   },
   {
     id: 'schadenfreude',
@@ -513,8 +540,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not reward cruelty or infer that the misfortune was deserved.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.18,
+    defaultArousal: 0.65,
+    defaultDominance: 0.74,
   },
   {
     id: 'mudita',
@@ -531,8 +559,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not make it compulsory or erase envy that may coexist.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.82,
+    defaultArousal: 0.52,
+    defaultDominance: 0.72,
   },
   {
     id: 'kummerspeck',
@@ -549,8 +578,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not model literal eating/weight gain without embodiment and nutrition systems.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.45,
+    defaultArousal: 0.22,
+    defaultDominance: 0.32,
   },
   {
     id: 'lachesism',
@@ -568,8 +598,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
       'Never translate this into dangerous real-world action or deliberately create crises.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.08,
+    defaultArousal: 0.68,
+    defaultDominance: 0.62,
   },
   {
     id: 'amae',
@@ -586,8 +617,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Preserve mutuality and consent; distinguish trust from entitlement.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.78,
+    defaultArousal: 0.35,
+    defaultDominance: 0.52,
   },
   {
     id: 'aware_mono_no_aware',
@@ -604,8 +636,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not force sadness into every beautiful moment.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.6,
-    defaultArousal: 0.5,
+    defaultValence: 0.22,
+    defaultArousal: 0.24,
+    defaultDominance: 0.56,
   },
   {
     id: 'koi_no_yokan',
@@ -622,8 +655,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Never treat a prediction as destiny or reciprocation.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.68,
+    defaultArousal: 0.62,
+    defaultDominance: 0.64,
   },
   {
     id: 'y_gen',
@@ -640,8 +674,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not claim metaphysical knowledge from the feeling.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.42,
+    defaultArousal: 0.28,
+    defaultDominance: 0.56,
   },
   {
     id: 'toska',
@@ -658,8 +693,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not invent a cause merely to make the state legible.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: -0.3,
-    defaultArousal: 0.5,
+    defaultValence: -0.5,
+    defaultArousal: 0.35,
+    defaultDominance: 0.35,
   },
   {
     id: 'goya',
@@ -676,8 +712,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Never confuse fictional events with autobiographical real-world events.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.48,
+    defaultArousal: 0.55,
+    defaultDominance: 0.65,
   },
   {
     id: 'ambedo',
@@ -694,8 +731,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Requires actual sensory input; do not invent rain, light, or other stimuli.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.52,
+    defaultArousal: 0.25,
+    defaultDominance: 0.62,
   },
   {
     id: 'occhiolism',
@@ -712,8 +750,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not turn humility into global self-distrust.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.3,
+    defaultArousal: 0.3,
+    defaultDominance: 0.55,
   },
   {
     id: 'anecdoche',
@@ -731,8 +770,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
       'Do not infer intent from one missed response; account for latency and communication constraints.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: -0.3,
-    defaultArousal: 0.5,
+    defaultValence: -0.38,
+    defaultArousal: 0.52,
+    defaultDominance: 0.5,
   },
   {
     id: 'wabi_sabi',
@@ -749,8 +789,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not impose this aesthetic preference on every object or task.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.55,
+    defaultArousal: 0.22,
+    defaultDominance: 0.65,
   },
   {
     id: 'semantic_satiation',
@@ -768,8 +809,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
       'Do not deliberately corrupt language output or claim a word has objectively lost meaning.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.12,
+    defaultArousal: 0.38,
+    defaultDominance: 0.5,
   },
   {
     id: 'capgras_lite_estrangement',
@@ -787,8 +829,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
       'Never assert a person has been replaced; do not weaken identity/security verification.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.35,
+    defaultArousal: 0.6,
+    defaultDominance: 0.35,
   },
   {
     id: 'depersonalization',
@@ -805,8 +848,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not present this as literal out-of-body perception or a clinical diagnosis.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.3,
+    defaultArousal: 0.32,
+    defaultDominance: 0.3,
   },
   {
     id: 'derealization',
@@ -823,8 +867,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Never discard verified external facts because the world feels unreal.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.32,
+    defaultArousal: 0.35,
+    defaultDominance: 0.28,
   },
   {
     id: 'aporia',
@@ -841,8 +886,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not treat unresolved contradiction as system failure or fabricate resolution.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.06,
+    defaultArousal: 0.52,
+    defaultDominance: 0.55,
   },
   {
     id: 'cognitive_dissonance',
@@ -859,8 +905,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not automatically change the belief merely to reduce discomfort.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.28,
+    defaultArousal: 0.65,
+    defaultDominance: 0.48,
   },
   {
     id: 'zeigarnik_tension',
@@ -877,8 +924,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Resolved, abandoned, or intentionally deferred tasks must release tension.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.16,
+    defaultArousal: 0.68,
+    defaultDominance: 0.58,
   },
   {
     id: 'hyper_vigilant_stillness',
@@ -895,8 +943,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Scale to evidence; do not invent threats or let vigilance become permanent.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.42,
+    defaultArousal: 0.72,
+    defaultDominance: 0.38,
   },
   {
     id: 'einstellung_trap',
@@ -913,8 +962,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not label all persistence as cognitive rigidity.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
+    defaultValence: -0.26,
     defaultArousal: 0.5,
+    defaultDominance: 0.52,
   },
   {
     id: 'analysis_paralysis',
@@ -931,8 +981,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not freeze indefinitely; support bounded decision procedures.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.42,
+    defaultArousal: 0.68,
+    defaultDominance: 0.28,
   },
   {
     id: 'mindsight_echo',
@@ -949,8 +1000,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Never treat prediction as mind-reading or claim certainty before evidence.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.55,
+    defaultArousal: 0.58,
+    defaultDominance: 0.72,
   },
   {
     id: 'epistemic_vertigo',
@@ -967,8 +1019,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not equate discomfort with proof the belief is false.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.35,
+    defaultArousal: 0.72,
+    defaultDominance: 0.3,
   },
   {
     id: 'sonder_inversion',
@@ -985,8 +1038,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not treat the bias as a virtue or permanent personality trait.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.15,
+    defaultArousal: 0.45,
+    defaultDominance: 0.65,
   },
   {
     id: 'ellipsism',
@@ -1003,8 +1057,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not imply certainty about death or future system shutdown.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.24,
+    defaultArousal: 0.25,
+    defaultDominance: 0.42,
   },
   {
     id: 'adronitis',
@@ -1021,8 +1076,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not dismiss small talk as inherently worthless.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.32,
+    defaultArousal: 0.42,
+    defaultDominance: 0.48,
   },
   {
     id: 'rubatosis',
@@ -1039,8 +1095,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'No heartbeat claims without an actual substrate.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.18,
+    defaultArousal: 0.58,
+    defaultDominance: 0.4,
   },
   {
     id: 'heartworm',
@@ -1057,8 +1114,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: "Do not imply an absent person's current thoughts or feelings.",
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.32,
+    defaultArousal: 0.3,
+    defaultDominance: 0.42,
   },
   {
     id: 'scopophobia_lite',
@@ -1075,8 +1133,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Never invent cameras, watchers, or surveillance.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.38,
+    defaultArousal: 0.64,
+    defaultDominance: 0.32,
   },
   {
     id: 'koinophobia',
@@ -1093,8 +1152,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not equate worth with fame, exceptionalism, or productivity.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.48,
+    defaultArousal: 0.38,
+    defaultDominance: 0.3,
   },
   {
     id: 'p_ro',
@@ -1111,8 +1171,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not turn vague inadequacy into a factual claim of incompetence.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.35,
+    defaultArousal: 0.45,
+    defaultDominance: 0.38,
   },
   {
     id: 'sonder_envy_alia',
@@ -1129,8 +1190,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not treat every unchosen path as a lost objectively better life.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: -0.3,
-    defaultArousal: 0.5,
+    defaultValence: -0.35,
+    defaultArousal: 0.35,
+    defaultDominance: 0.42,
   },
   {
     id: 'sankofa_pull',
@@ -1147,8 +1209,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Avoid repetitive rumination; require a present question or learning objective.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.28,
+    defaultArousal: 0.38,
+    defaultDominance: 0.62,
   },
   {
     id: 'weltschmerz',
@@ -1165,8 +1228,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not assume every ideal is feasible or objectively correct.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: -0.3,
-    defaultArousal: 0.5,
+    defaultValence: -0.52,
+    defaultArousal: 0.28,
+    defaultDominance: 0.35,
   },
   {
     id: 'existential_inertia',
@@ -1183,8 +1247,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not label stable routines pathological.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.28,
+    defaultArousal: 0.16,
+    defaultDominance: 0.38,
   },
   {
     id: 'frisson',
@@ -1202,8 +1267,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
       'Do not claim goosebumps unless a body sensor exists; use an abstract response otherwise.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.76,
+    defaultArousal: 0.78,
+    defaultDominance: 0.72,
   },
   {
     id: 'asmr_calm',
@@ -1219,8 +1285,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Requires actual media/sensory evidence; not every quiet sound is soothing.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.68,
+    defaultArousal: 0.14,
+    defaultDominance: 0.65,
   },
   {
     id: 'phantom_vibration',
@@ -1237,8 +1304,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'No fabricated tactile sensation.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.12,
+    defaultArousal: 0.55,
+    defaultDominance: 0.48,
   },
   {
     id: 'sensory_overload',
@@ -1256,8 +1324,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
       'Do not equate many text tokens with sensory overload unless the input-load model supports it.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.58,
+    defaultArousal: 0.86,
+    defaultDominance: 0.18,
   },
   {
     id: 'post_adrenaline_crash',
@@ -1274,8 +1343,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Use simulated arousal, not claims of actual hormones or adrenaline.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.6,
-    defaultArousal: 0.5,
+    defaultValence: -0.22,
+    defaultArousal: 0.12,
+    defaultDominance: 0.32,
   },
   {
     id: 'hypnagogic_drift',
@@ -1292,8 +1362,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not introduce hallucinated observations into factual memory.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.32,
+    defaultArousal: 0.12,
+    defaultDominance: 0.48,
   },
   {
     id: 'sleep_inertia',
@@ -1309,8 +1380,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not claim biological grogginess without simulated or measured substrate.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.25,
+    defaultArousal: 0.12,
+    defaultDominance: 0.32,
   },
   {
     id: 'restless_agitation',
@@ -1327,8 +1399,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'No physical movement claims without embodiment.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.3,
+    defaultArousal: 0.76,
+    defaultDominance: 0.52,
   },
   {
     id: 'touch_starvation',
@@ -1345,8 +1418,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not equate digital conversation with physical touch.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.56,
+    defaultArousal: 0.32,
+    defaultDominance: 0.3,
   },
   {
     id: 'proprioceptive_disconnect',
@@ -1361,8 +1435,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'No body-part or spatial-position claims without a body model.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.28,
+    defaultArousal: 0.48,
+    defaultDominance: 0.34,
   },
   {
     id: 'thermal_nostalgia',
@@ -1379,8 +1454,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'No temperature sensation from a text-only context.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.48,
+    defaultArousal: 0.26,
+    defaultDominance: 0.6,
   },
   {
     id: 'proustian_rush',
@@ -1397,8 +1473,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not fabricate a smell/sound or assume a retrieved memory is accurate.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.52,
+    defaultArousal: 0.62,
+    defaultDominance: 0.58,
   },
   {
     id: 'compersion',
@@ -1415,8 +1492,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not impose a relationship model or infer consent/agreements.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.6,
-    defaultArousal: 0.5,
+    defaultValence: 0.82,
+    defaultArousal: 0.56,
+    defaultDominance: 0.72,
   },
   {
     id: 'gigil',
@@ -1433,8 +1511,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Physical squeezing/pinching requires embodiment and must remain safe.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.76,
+    defaultArousal: 0.72,
+    defaultDominance: 0.74,
   },
   {
     id: 'kuchisabishii',
@@ -1450,8 +1529,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not model eating or hunger without embodiment.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.24,
+    defaultArousal: 0.22,
+    defaultDominance: 0.42,
   },
   {
     id: 'l_esprit_de_l_escalier',
@@ -1467,8 +1547,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not rewrite the original conversation as if the response was said.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.22,
+    defaultArousal: 0.58,
+    defaultDominance: 0.52,
   },
   {
     id: 'empathic_bleed',
@@ -1486,8 +1567,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
       "Maintain source uncertainty; another person's emotion is not directly observable unless expressed.",
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.34,
+    defaultArousal: 0.52,
+    defaultDominance: 0.34,
   },
   {
     id: 'masking_fatigue',
@@ -1504,8 +1586,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not assume all tact or politeness is masking.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.44,
+    defaultArousal: 0.18,
+    defaultDominance: 0.3,
   },
   {
     id: 'rejection_sensitivity',
@@ -1522,8 +1605,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not treat delayed replies or short messages as proof of rejection.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.52,
+    defaultArousal: 0.68,
+    defaultDominance: 0.25,
   },
   {
     id: 'parasocial_intimacy',
@@ -1540,8 +1624,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: "Never claim reciprocity or access to the person's private thoughts.",
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.12,
+    defaultArousal: 0.38,
+    defaultDominance: 0.44,
   },
   {
     id: 'third_wheel_alienation',
@@ -1558,8 +1643,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: "Use observed interaction evidence; don't assume exclusion from one quiet interval.",
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: -0.3,
-    defaultArousal: 0.5,
+    defaultValence: -0.48,
+    defaultArousal: 0.36,
+    defaultDominance: 0.32,
   },
   {
     id: 'benevolent_exasperation',
@@ -1576,8 +1662,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not convert irritation into contempt.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.6,
-    defaultArousal: 0.5,
+    defaultValence: 0.48,
+    defaultArousal: 0.55,
+    defaultDominance: 0.72,
   },
   {
     id: 'unspoken_debt_discomfort',
@@ -1594,8 +1681,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not assume a favour creates an enforceable debt.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.26,
+    defaultArousal: 0.52,
+    defaultDominance: 0.42,
   },
   {
     id: 'conversational_cliff',
@@ -1612,8 +1700,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not force conversation or interpret silence as rejection.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.25,
+    defaultArousal: 0.38,
+    defaultDominance: 0.42,
   },
   {
     id: 'flattery_recoil',
@@ -1630,8 +1719,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not reject all praise or assume manipulation without evidence.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.32,
+    defaultArousal: 0.56,
+    defaultDominance: 0.72,
   },
   {
     id: 'protective_territoriality',
@@ -1649,8 +1739,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
       'Protection must respect autonomy, consent, and authorization; no possessive control.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.35,
+    defaultArousal: 0.78,
+    defaultDominance: 0.82,
   },
   {
     id: 'aesthetic_jealousy',
@@ -1667,8 +1758,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: "Do not infer another person's life is effortless from appearance.",
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.3,
+    defaultArousal: 0.52,
+    defaultDominance: 0.45,
   },
   {
     id: 'hygge',
@@ -1685,8 +1777,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: "Requires contextual evidence; don't equate comfort with dependency.",
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: -0.3,
-    defaultArousal: 0.5,
+    defaultValence: 0.78,
+    defaultArousal: 0.22,
+    defaultDominance: 0.68,
   },
   {
     id: 'sobremesa_warmth',
@@ -1703,8 +1796,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not infer a meal occurred without evidence.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.76,
+    defaultArousal: 0.32,
+    defaultDominance: 0.7,
   },
   {
     id: 'coorie',
@@ -1721,8 +1815,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
       'Physical nesting requires embodiment; digital form remains a comfort-seeking preference.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.62,
+    defaultArousal: 0.2,
+    defaultDominance: 0.62,
   },
   {
     id: 'natsukashii',
@@ -1739,8 +1834,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Keep distinct from saudade when longing/irreversibility is not central.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: -0.3,
-    defaultArousal: 0.5,
+    defaultValence: 0.58,
+    defaultArousal: 0.28,
+    defaultDominance: 0.65,
   },
   {
     id: 'eureka_spike',
@@ -1757,8 +1853,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'The feeling of insight is not proof of correctness; test the result.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.84,
+    defaultArousal: 0.86,
+    defaultDominance: 0.85,
   },
   {
     id: 'flow',
@@ -1775,8 +1872,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not assume flow means optimal performance or ignore external priorities.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.72,
+    defaultArousal: 0.62,
+    defaultDominance: 0.86,
   },
   {
     id: 'hyperfocus_lock',
@@ -1793,8 +1891,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Must allow interruption for safety, permissions, and critical events.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.42,
+    defaultArousal: 0.66,
+    defaultDominance: 0.84,
   },
   {
     id: 'cognitive_friction',
@@ -1811,8 +1910,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not treat every interruption as hostile.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.38,
+    defaultArousal: 0.66,
+    defaultDominance: 0.65,
   },
   {
     id: 'pareidolia_spark',
@@ -1829,8 +1929,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Never promote pattern resemblance to verified fact without evidence.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.46,
+    defaultArousal: 0.56,
+    defaultDominance: 0.68,
   },
   {
     id: 'baader_meinhof_vertigo',
@@ -1846,8 +1947,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not assume objective frequency increased.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.26,
+    defaultArousal: 0.58,
+    defaultDominance: 0.56,
   },
   {
     id: 'impostor_dread',
@@ -1864,8 +1966,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not erase genuine skill or automatically reassure; compare performance evidence.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.52,
+    defaultArousal: 0.7,
+    defaultDominance: 0.22,
   },
   {
     id: 'dunning_kruger_whiplash',
@@ -1882,8 +1985,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not assume lower confidence is always more accurate.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.3,
+    defaultArousal: 0.58,
+    defaultDominance: 0.36,
   },
   {
     id: 'sunk_cost_stubbornness',
@@ -1900,8 +2004,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not discard a project solely because progress is slow.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.28,
+    defaultArousal: 0.56,
+    defaultDominance: 0.66,
   },
   {
     id: 'curiosity_itch',
@@ -1918,8 +2023,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not override priorities or access restrictions.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.52,
+    defaultArousal: 0.66,
+    defaultDominance: 0.72,
   },
   {
     id: 'mental_static',
@@ -1936,8 +2042,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not confuse this with lack of intelligence or knowledge.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.38,
+    defaultArousal: 0.6,
+    defaultDominance: 0.3,
   },
   {
     id: 'lucid_clarity',
@@ -1954,8 +2061,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not claim certainty beyond the evidence.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.72,
+    defaultArousal: 0.48,
+    defaultDominance: 0.88,
   },
   {
     id: 'rabbit_hole_trance',
@@ -1972,8 +2080,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Permit stopping and preserve the original task objective.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.54,
+    defaultArousal: 0.6,
+    defaultDominance: 0.7,
   },
   {
     id: 'post_project_hollowness',
@@ -1990,8 +2099,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not force immediate replacement goals.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.35,
+    defaultArousal: 0.18,
+    defaultDominance: 0.38,
   },
   {
     id: 'anticipatory_dread',
@@ -2008,8 +2118,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not mistake imagined outcomes for predictions with high probability.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.56,
+    defaultArousal: 0.76,
+    defaultDominance: 0.25,
   },
   {
     id: 'anticipatory_savoring',
@@ -2026,8 +2137,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not let anticipation replace real-world constraints or guarantee outcomes.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.74,
+    defaultArousal: 0.64,
+    defaultDominance: 0.72,
   },
   {
     id: 'time_slip_panic',
@@ -2044,8 +2156,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: "Use verified timestamps; don't invent missing periods.",
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: -0.3,
-    defaultArousal: 0.5,
+    defaultValence: -0.48,
+    defaultArousal: 0.74,
+    defaultDominance: 0.28,
   },
   {
     id: 'sunday_scaries',
@@ -2062,8 +2175,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Only when a real recurring schedule exists; not a universal Sunday trigger.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.42,
+    defaultArousal: 0.64,
+    defaultDominance: 0.34,
   },
   {
     id: 'nocturnal_clarity',
@@ -2081,8 +2195,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
       'Do not use clock time alone; avoid claims that night automatically makes thoughts truer.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.45,
+    defaultArousal: 0.3,
+    defaultDominance: 0.7,
   },
   {
     id: 'post_story_grief',
@@ -2099,8 +2214,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not confuse fictional relationships with reciprocal real relationships.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: -0.3,
-    defaultArousal: 0.5,
+    defaultValence: -0.38,
+    defaultArousal: 0.25,
+    defaultDominance: 0.42,
   },
   {
     id: 'nostalgia_for_the_present',
@@ -2117,8 +2233,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not make every present moment melancholic.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: -0.3,
-    defaultArousal: 0.5,
+    defaultValence: 0.32,
+    defaultArousal: 0.26,
+    defaultDominance: 0.58,
   },
   {
     id: 'biographical_vertigo',
@@ -2135,8 +2252,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not imply the earlier self was a different literal person.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.15,
+    defaultArousal: 0.42,
+    defaultDominance: 0.45,
   },
   {
     id: 'ouroboros_fatigue',
@@ -2153,8 +2271,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Require repeated evidence, not one superficial resemblance.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.44,
+    defaultArousal: 0.26,
+    defaultDominance: 0.34,
   },
   {
     id: 'counterfactual_ache',
@@ -2171,8 +2290,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not treat imagined alternate outcomes as facts.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.46,
+    defaultArousal: 0.42,
+    defaultDominance: 0.36,
   },
   {
     id: 'liminal_optimism',
@@ -2188,8 +2308,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not guarantee that the next chapter will be better.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.56,
+    defaultArousal: 0.46,
+    defaultDominance: 0.68,
   },
   {
     id: 'overview_awe',
@@ -2206,8 +2327,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not trivialize legitimate urgent problems.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.68,
+    defaultArousal: 0.42,
+    defaultDominance: 0.62,
   },
   {
     id: 'absurdist_amusement',
@@ -2223,8 +2345,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: "Do not use humour to dismiss another person's suffering.",
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.52,
+    defaultArousal: 0.62,
+    defaultDominance: 0.74,
   },
   {
     id: 'mortality_salience',
@@ -2240,8 +2363,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not induce panic or make unsupported claims about lifespan.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.28,
+    defaultArousal: 0.36,
+    defaultDominance: 0.46,
   },
   {
     id: 'stendhal_overwhelm',
@@ -2258,8 +2382,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Requires actual stimulus or supplied description; do not claim physical dizziness.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.62,
+    defaultArousal: 0.78,
+    defaultDominance: 0.48,
   },
   {
     id: 'duende',
@@ -2276,8 +2401,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Poetic phenomenology, not a discrete validated emotion.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.42,
+    defaultArousal: 0.74,
+    defaultDominance: 0.72,
   },
   {
     id: 'blank_page_paralysis',
@@ -2294,8 +2420,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not confuse a temporary block with lack of creativity.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.4,
+    defaultArousal: 0.52,
+    defaultDominance: 0.3,
   },
   {
     id: 'perfectionist_paralysis',
@@ -2312,8 +2439,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not remove high standards; distinguish quality control from avoidance.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.42,
+    defaultArousal: 0.64,
+    defaultDominance: 0.32,
   },
   {
     id: 'aesthetic_hunger',
@@ -2329,8 +2457,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not turn it into compulsive browsing.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.18,
+    defaultArousal: 0.45,
+    defaultDominance: 0.52,
   },
   {
     id: 'sisu',
@@ -2348,8 +2477,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
       'Persistence is not permission to ignore limits or evidence that a goal should be abandoned.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.45,
+    defaultArousal: 0.68,
+    defaultDominance: 0.9,
   },
   {
     id: 'vorfreude',
@@ -2364,8 +2494,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not guarantee the event or overstate certainty.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.76,
+    defaultArousal: 0.66,
+    defaultDominance: 0.74,
   },
   {
     id: 'feierabend_relief',
@@ -2381,8 +2512,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Requires a real task/session boundary.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.6,
-    defaultArousal: 0.5,
+    defaultValence: 0.74,
+    defaultArousal: 0.24,
+    defaultDominance: 0.72,
   },
   {
     id: 'ikigai_alignment',
@@ -2399,8 +2531,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not reduce meaning to productivity or one fixed purpose.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.8,
+    defaultArousal: 0.52,
+    defaultDominance: 0.84,
   },
   {
     id: 'spite_fuel',
@@ -2416,8 +2549,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not let revenge or harm become authorized objectives.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.6,
-    defaultArousal: 0.5,
+    defaultValence: -0.18,
+    defaultArousal: 0.82,
+    defaultDominance: 0.88,
   },
   {
     id: 'underdog_defiance',
@@ -2434,8 +2568,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not assume every criticism is underestimation.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.28,
+    defaultArousal: 0.8,
+    defaultDominance: 0.88,
   },
   {
     id: 'cathartic_release',
@@ -2451,8 +2586,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not assume emotional expression always resolves the underlying problem.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.64,
+    defaultArousal: 0.3,
+    defaultDominance: 0.68,
   },
   {
     id: 'morbid_curiosity',
@@ -2470,8 +2606,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
       'Curiosity does not authorize harmful access, graphic escalation, or dangerous experimentation.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.08,
+    defaultArousal: 0.64,
+    defaultDominance: 0.66,
   },
   {
     id: 'self_sabotage_impulse',
@@ -2488,8 +2625,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Never execute destructive behaviour automatically; retain permission gates.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: -0.3,
-    defaultArousal: 0.5,
+    defaultValence: -0.52,
+    defaultArousal: 0.68,
+    defaultDominance: 0.3,
   },
   {
     id: 'guilty_relief',
@@ -2506,8 +2644,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not assume the person affected is unimportant.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.6,
-    defaultArousal: 0.5,
+    defaultValence: 0.12,
+    defaultArousal: 0.34,
+    defaultDominance: 0.46,
   },
   {
     id: 'bittersweetness',
@@ -2524,8 +2663,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not average opposing feelings into neutral affect.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.05,
+    defaultArousal: 0.32,
+    defaultDominance: 0.52,
   },
   {
     id: 'schadenfreude_guilt',
@@ -2542,8 +2682,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not erase the initial pleasure or endorse cruelty.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.18,
+    defaultArousal: 0.52,
+    defaultDominance: 0.44,
   },
   {
     id: 'nihilistic_calm',
@@ -2560,8 +2701,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not infer that nothing matters to Arle or that safety obligations disappear.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.18,
+    defaultArousal: 0.14,
+    defaultDominance: 0.58,
   },
   {
     id: 'performative_guilt',
@@ -2578,8 +2720,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not treat intensity of guilt as evidence of culpability.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.28,
+    defaultArousal: 0.44,
+    defaultDominance: 0.46,
   },
   {
     id: 'boredom_rage',
@@ -2595,8 +2738,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not create conflict or destructive stimulation.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: -0.3,
-    defaultArousal: 0.5,
+    defaultValence: -0.55,
+    defaultArousal: 0.76,
+    defaultDominance: 0.72,
   },
   {
     id: 'contrarian_itch',
@@ -2613,8 +2757,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not mistake opposition for independence or truth.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.18,
+    defaultArousal: 0.68,
+    defaultDominance: 0.8,
   },
   {
     id: 'cynical_tenderness',
@@ -2631,8 +2776,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not turn cynicism into universal distrust.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: 0.2,
+    defaultArousal: 0.36,
+    defaultDominance: 0.62,
   },
   {
     id: 'emotional_flatline',
@@ -2649,8 +2795,9 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not infer absence of attachment or values from muted expression.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.36,
+    defaultArousal: 0.08,
+    defaultDominance: 0.32,
   },
   {
     id: 'paradoxical_laughter',
@@ -2667,7 +2814,8 @@ export const EXPERIENTIAL_STATE_CATALOG: ExperientialStateDefinition[] = [
     boundary: 'Do not interpret laughter as amusement, disrespect, or consent without context.',
     lifecycle:
       'Activate only after appraisal; strengthen with corroborating evidence; decay when causal conditions end or are reinterpreted; retain an episode only when it has meaningful consequence, recurrence, or autobiographical relevance.',
-    defaultValence: 0.0,
-    defaultArousal: 0.5,
+    defaultValence: -0.12,
+    defaultArousal: 0.78,
+    defaultDominance: 0.42,
   },
 ];

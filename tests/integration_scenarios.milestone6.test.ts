@@ -18,7 +18,7 @@ import {
 import {
   TelegramBridgeService,
   validateTelegramMediaSignature,
-} from '../apps/desktop/src/backend/telegramBridgeService.js';
+} from '../apps/desktop/src/backend/channels/telegramBridgeService.js';
 
 describe('Milestone 6 — Repository-Wide Integration Scenarios and State Consistency', () => {
   let tempDir: string;

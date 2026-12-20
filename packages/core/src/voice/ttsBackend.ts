@@ -10,6 +10,7 @@ import {
   SpeechSynthesisUnavailableError,
 } from '@arletex/contracts';
 import { rootLogger, ILogger } from '../logger.js';
+import { fetchSpecialistWithRetry, resolveSpecialistsConfig } from './specialistHttpClient.js';
 
 export interface ITTSBackend {
   getName(): string;
@@ -135,7 +136,14 @@ export class SpecialistTTSBackend implements ITTSBackend {
   private logger: ILogger;
 
   constructor(config: Partial<TTSBackendConfig> = {}, logger: ILogger = rootLogger) {
-    this.config = TTSBackendConfigSchema.parse(config);
+    const specCfg = resolveSpecialistsConfig();
+    this.config = TTSBackendConfigSchema.parse({
+      serverUrl: specCfg.url,
+      timeoutMs: specCfg.ttsTimeoutMs,
+      retryCount: specCfg.retries,
+      retryDelayMs: specCfg.retryDelayMs,
+      ...config,
+    });
     this.logger = logger.child('SpecialistTTSBackend');
   }
 
@@ -148,17 +156,19 @@ export class SpecialistTTSBackend implements ITTSBackend {
   }
 
   public async isAvailable(): Promise<boolean> {
-    try {
-      const res = await fetch(`${this.config.serverUrl}/health`, {
-        method: 'GET',
-        signal: AbortSignal.timeout(3000),
-      });
-      if (!res.ok) return false;
-      const data = (await res.json()) as any;
-      return Boolean(data.kokoro || data.whisper || data.status === 'connected');
-    } catch {
-      return false;
-    }
+    const res = await fetchSpecialistWithRetry<any>({
+      baseUrl: this.config.serverUrl,
+      endpointPath: '/health',
+      method: 'GET',
+      endpointType: 'health',
+      timeoutMs: Math.min(this.config.timeoutMs, 5000),
+      retries: 1,
+      retryDelayMs: 250,
+      logger: this.logger,
+    });
+    if (!res.ok || !res.data) return false;
+    const data = res.data;
+    return Boolean(data.kokoro || data.qwen3Tts || data.whisper || data.status === 'connected');
   }
 
   public async synthesize(
@@ -194,73 +204,72 @@ export class SpecialistTTSBackend implements ITTSBackend {
 
     let fetchError: any = null;
 
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), this.config.timeoutMs);
+    const specRes = await fetchSpecialistWithRetry<{
+      audioBase64?: string;
+      durationSeconds?: number;
+      format?: string;
+      sampleRate?: number;
+    }>({
+      baseUrl: this.config.serverUrl,
+      endpointPath: '/synthesize',
+      method: 'POST',
+      body: payload,
+      endpointType: 'tts',
+      timeoutMs: this.config.timeoutMs,
+      retries: this.config.retryCount,
+      retryDelayMs: this.config.retryDelayMs,
+      signal,
+      logger: this.logger,
+    });
 
-      // Link external abort signal if provided
-      if (signal) {
-        signal.addEventListener('abort', () => controller.abort(), { once: true });
+    if (specRes.ok && specRes.data?.audioBase64) {
+      const data = specRes.data;
+      const cleanBase64 = data.audioBase64!.replace(/^data:audio\/[^;]+;base64,/i, '').trim();
+      const rawBuf = Buffer.from(cleanBase64, 'base64');
+      const validation = validateSpeechAudio(rawBuf);
+      if (!validation.isValid) {
+        throw new SpeechSynthesisUnavailableError({
+          synthesisFailed: true,
+          isSpeech: false,
+          errorCategory: validation.errorCategory || 'INVALID_AUDIO',
+          failedBackend: this.config.engine,
+          retryable: false,
+          correlationId: crypto.randomUUID(),
+          message: `Audio output validation failed: ${validation.reason}`,
+          timestamp: new Date().toISOString(),
+        });
       }
 
-      const res = await fetch(`${this.config.serverUrl}/synthesize`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-        signal: controller.signal,
+      const duration =
+        data.durationSeconds || Math.max(0.5, (cleanText.split(/\s+/).length / 135) * 60);
+      const latencyMs = Date.now() - startTime;
+      const rtf = Number((latencyMs / (duration * 1000)).toFixed(3));
+
+      return SynthesizedAudioResultSchema.parse({
+        audioBase64: cleanBase64,
+        format: 'wav',
+        sampleRate: data.sampleRate || 24000,
+        durationSeconds: duration,
+        latencyMs,
+        rtf,
+        deliveryInstructions: instructions,
+        engine: this.config.engine,
+        voiceIdentity: instructions.voiceIdentityId,
+        isSpeech: true,
+        synthesisFailed: false,
+        validationPassed: true,
       });
-
-      clearTimeout(timeoutId);
-
-      if (res.ok) {
-        const data = (await res.json()) as {
-          audioBase64: string;
-          durationSeconds?: number;
-          format?: string;
-          sampleRate?: number;
-        };
-
-        if (data.audioBase64) {
-          const rawBuf = Buffer.from(data.audioBase64, 'base64');
-          const validation = validateSpeechAudio(rawBuf);
-          if (!validation.isValid) {
-            throw new SpeechSynthesisUnavailableError({
-              synthesisFailed: true,
-              isSpeech: false,
-              errorCategory: validation.errorCategory || 'INVALID_AUDIO',
-              failedBackend: this.config.engine,
-              retryable: false,
-              correlationId: crypto.randomUUID(),
-              message: `Audio output validation failed: ${validation.reason}`,
-              timestamp: new Date().toISOString(),
-            });
-          }
-
-          const duration =
-            data.durationSeconds || Math.max(0.5, (cleanText.split(/\s+/).length / 135) * 60);
-          const latencyMs = Date.now() - startTime;
-          const rtf = Number((latencyMs / (duration * 1000)).toFixed(3));
-
-          return SynthesizedAudioResultSchema.parse({
-            audioBase64: data.audioBase64,
-            format: 'wav',
-            sampleRate: data.sampleRate || 24000,
-            durationSeconds: duration,
-            latencyMs,
-            rtf,
-            deliveryInstructions: instructions,
-            engine: this.config.engine,
-            voiceIdentity: instructions.voiceIdentityId,
-            isSpeech: true,
-            synthesisFailed: false,
-            validationPassed: true,
-          });
-        }
-      } else {
-        fetchError = new Error(`Specialist server returned HTTP ${res.status}: ${res.statusText}`);
+    } else if (!specRes.ok) {
+      fetchError = new Error(
+        specRes.error || `Specialist server failed (status ${specRes.status})`,
+      );
+      if (specRes.timedOut) {
+        (fetchError as any).name = 'TimeoutError';
+      } else if (specRes.cancelled) {
+        (fetchError as any).name = 'AbortError';
       }
-    } catch (err: any) {
-      fetchError = err;
+    } else {
+      fetchError = new Error('Specialist server returned empty audioBase64 payload');
     }
 
     // Try legitimate alternate speech backend if provided
@@ -273,11 +282,15 @@ export class SpecialistTTSBackend implements ITTSBackend {
         instructions,
         signal,
       );
-      const rawBuf = Buffer.from(fallbackResult.audioBase64, 'base64');
+      const fallbackBase64 = fallbackResult.audioBase64
+        .replace(/^data:audio\/[^;]+;base64,/i, '')
+        .trim();
+      const rawBuf = Buffer.from(fallbackBase64, 'base64');
       const validation = validateSpeechAudio(rawBuf);
       if (validation.isValid) {
         return {
           ...fallbackResult,
+          audioBase64: fallbackBase64,
           isSpeech: true,
           synthesisFailed: false,
           validationPassed: true,

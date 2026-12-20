@@ -294,16 +294,48 @@ export class CognitiveControlBus {
       // Stage 4: Perception & Interpretation
       stagesCompleted.push('perception_interpretation');
       const interpretation = this.interpretPerception(event, event.payload);
+      const apePreState = this.apeService.getState();
 
-      // Associative autobiographical memory retrieval
+      // Theory of Mind & Social Subtext (Nodes A, B, C) for communicative turns
+      // Skip re-evaluation when turn already evaluated ToM with full ground-truth telemetry/receipts.
+      if (
+        !event.payload?.skipTomReeval &&
+        (event.type === 'user_message' ||
+          event.type === 'telegram_message' ||
+          event.type === 'whatsapp_message') &&
+        typeof event.payload?.text === 'string' &&
+        event.payload.text.trim().length > 0 &&
+        typeof this.apeService.evaluateTurnSocialSubtext === 'function'
+      ) {
+        this.apeService.evaluateTurnSocialSubtext({
+          userMessage: event.payload.text,
+          extraGroundTruthFacts: Array.isArray(event.payload?.groundTruthFacts)
+            ? (event.payload.groundTruthFacts as any[])
+            : undefined,
+        });
+      }
+
+      // Associative autobiographical memory retrieval biased by current affective valence/emotions
       let associativeMemories: any[] = [];
       if (this.autobiographicalMemoryService) {
         const queryText =
           (event.payload?.text as string) || (event.payload?.topic as string) || interpretation;
-        associativeMemories = this.autobiographicalMemoryService.retrieveAssociativeContext(
-          queryText,
-          { limit: 3 },
-        );
+        const contextual = this.autobiographicalMemoryService.queryContextual({
+          query: queryText,
+          limit: 3,
+          embeddingFailed: false,
+          activeMoodValence: apePreState.pad.valence,
+          activeEmotionIds: apePreState.activeEmotions.map((e) => e.emotionId),
+        });
+        associativeMemories =
+          contextual.entries.length > 0
+            ? contextual.entries.map((e) => ({
+                memory: e.memory,
+                relevanceScore: e.relevanceScore,
+              }))
+            : this.autobiographicalMemoryService.retrieveAssociativeContext(queryText, {
+                limit: 3,
+              });
       }
 
       // Stage 5: Appraisal
@@ -494,7 +526,12 @@ export class CognitiveControlBus {
           rawObservation: verifiedFact,
           provenance: autoProvenance,
           confidence: actionOutcomeSuccess ? (isSyntheticAction ? 0.6 : 0.95) : 0.6,
-          importance: appraisal.dimensions.personalSignificance || 0.6,
+          // Keep internal cognitive-bus audit logs low-importance so they never crowd out
+          // real episodic/relationship facts in retrieval windows.
+          importance:
+            decision.actionType === 'rest'
+              ? 0.15
+              : Math.min(0.35, Number(((appraisal.dimensions.personalSignificance || 0.3) * 0.4).toFixed(3))),
           tags: [
             'cognitive_bus',
             event.type,
@@ -562,9 +599,62 @@ export class CognitiveControlBus {
         }
       }
 
-      // Stage 14: Reflection (Causal Self-Reflection)
+      // Stage 14: Reflection (Causal Self-Reflection + Metacognitive Calibration & Persistent State Updates)
       stagesCompleted.push('reflection');
       reflectionText = this.performCausalReflection(event, decision, actionOutcomeSuccess);
+      try {
+        const evidenceItems: Array<{ statement: string; reliability: number; isDirect: boolean }> =
+          [];
+        if (appraisal?.supportingEvidence?.length) {
+          for (const ev of appraisal.supportingEvidence.slice(0, 3)) {
+            evidenceItems.push({ statement: ev, reliability: 0.85, isDirect: true });
+          }
+        }
+        if (outcomeObserved) {
+          evidenceItems.push({
+            statement: `actionOutcomeVerified=${String(outcomeVerified)}`,
+            reliability: 0.95,
+            isDirect: true,
+          });
+        }
+        const metaAssessment = this.apeService.metacognitionEngine.evaluateCognitiveProcess({
+          targetCognitionId: decision.id,
+          targetDomain: event.type,
+          claim: decision.chosenAlternativeReason,
+          statedConfidence: decision.confidence,
+          evidenceItems,
+          associatedStatements: [interpretation, reflectionText || ''].filter(Boolean),
+          premises: [interpretation].filter(Boolean),
+        });
+        if (metaAssessment.epistemicUncertainty >= 0.45 && event.type !== 'internal_tick') {
+          this.apeService.simulationEngine.generateScenario({
+            type: 'counterfactual',
+            title: `Uncertainty check on ${event.type}`,
+            description: `Counterfactual assessment after epistemicUncertainty=${metaAssessment.epistemicUncertainty.toFixed(2)}`,
+            baselineContext: decision.chosenAlternativeReason,
+            uncertainty: metaAssessment.epistemicUncertainty,
+            plausibility: Math.max(0.2, 1 - metaAssessment.epistemicUncertainty),
+            recommendedAction:
+              metaAssessment.investigationFocus ||
+              metaAssessment.correctiveActions[0] ||
+              'Verify evidence before committing',
+            insights: metaAssessment.correctiveActions,
+          });
+        }
+        if (metaAssessment.selfCorrectionInitiated && metaAssessment.correctiveActions.length > 0) {
+          this.apeService.metacognitionEngine.initiateSelfCorrection({
+            assessmentId: metaAssessment.id,
+            originalClaim: decision.chosenAlternativeReason,
+            correctedClaim: `${decision.chosenAlternativeReason} [Uncertainty calibrated cleanly]`,
+            confidenceAdjustment: Number(
+              (metaAssessment.calibratedConfidence - metaAssessment.statedConfidence).toFixed(3),
+            ),
+            rationale: metaAssessment.correctiveActions[0]!,
+          });
+        }
+      } catch {
+        // Never break causal pipeline if optional metacognitive calibration misses fields
+      }
       if (reflectionText) {
         const selfModel = this.apeService.selfModelEngine.getState();
         selfModel.privateReflections = selfModel.privateReflections || [];

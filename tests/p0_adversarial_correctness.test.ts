@@ -14,7 +14,7 @@ import {
   rootLogger,
 } from '@arletex/core';
 import { ApeRepository, DatabaseService, MigrationRunner } from '@arletex/database';
-import { TelegramBridgeService } from '../apps/desktop/src/backend/telegramBridgeService.js';
+import { TelegramBridgeService } from '../apps/desktop/src/backend/channels/telegramBridgeService.js';
 import { ArletexBackendServer } from '../apps/desktop/src/backend/server.js';
 import { ActionProposal } from '@arletex/contracts';
 

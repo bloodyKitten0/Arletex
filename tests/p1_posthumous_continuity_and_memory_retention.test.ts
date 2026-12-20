@@ -208,14 +208,14 @@ describe('P1 Posthumous Relationship Continuity & P2 Memory Retention', () => {
       const fourteenDaysAgo = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
       const twentyEightDaysAgo = new Date(Date.now() - 28 * 24 * 60 * 60 * 1000).toISOString();
 
-      // Normal importance episodic memory at 14 days should be approx 1/e (~0.3679)
+      // True 14-day half-life: at 14 days score ≈ 0.5, at 28 days score ≈ 0.25
       const score14 = retentionService.calculateRetentionScore(fourteenDaysAgo, 'episodic', 0.5);
-      expect(score14).toBeGreaterThan(0.35);
-      expect(score14).toBeLessThan(0.4);
+      expect(score14).toBeGreaterThan(0.48);
+      expect(score14).toBeLessThan(0.52);
 
-      // Normal importance at 28 days should be approx (1/e)^2 (~0.1353)
       const score28 = retentionService.calculateRetentionScore(twentyEightDaysAgo, 'episodic', 0.5);
-      expect(score28).toBeLessThan(0.16);
+      expect(score28).toBeGreaterThan(0.23);
+      expect(score28).toBeLessThan(0.27);
 
       // High importance (>= 0.8) episodic memory is exempt from decay
       const highImpScore = retentionService.calculateRetentionScore(

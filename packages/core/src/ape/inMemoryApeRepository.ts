@@ -3,8 +3,7 @@
 
 export class InMemoryApeRepository {
   /**
-   * Returns a dummy emotion taxonomy array of 290 entries.
-   * Each entry has an id and a name.
+   * Returns a lightweight 290-entry emotion taxonomy fixture for unit tests.
    */
   getEmotionTaxonomy() {
     return Array.from({ length: 290 }, (_, i) => ({

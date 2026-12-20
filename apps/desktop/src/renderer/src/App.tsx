@@ -225,10 +225,22 @@ export const App: React.FC = () => {
     if (!api) return;
 
     const unsubscribe = api.onStreamChunk((chunk: StreamChunk) => {
+      if (
+        chunk.conversationId &&
+        activeConversationIdRef.current &&
+        chunk.conversationId !== activeConversationIdRef.current
+      ) {
+        if (chunk.isDone || chunk.error) {
+          void loadConversations();
+        }
+        return;
+      }
+
       if (chunk.error) {
         setError(chunk.error);
         setIsGenerating(false);
         setStreamingText('');
+        activeRequestIdRef.current = null;
         return;
       }
 
@@ -417,11 +429,13 @@ export const App: React.FC = () => {
         if (!res.success) {
           setError(res.error);
           setIsGenerating(false);
+          activeRequestIdRef.current = null;
         }
       })
       .catch((err: any) => {
         setError(err.message);
         setIsGenerating(false);
+        activeRequestIdRef.current = null;
       });
   };
 

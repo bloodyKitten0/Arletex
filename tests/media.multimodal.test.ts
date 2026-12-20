@@ -5,7 +5,7 @@ import * as fs from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createDefaultConfig } from '@arletex/core';
-import { defaultVideoProcessor } from '../apps/desktop/src/backend/videoProcessor.js';
+import { defaultVideoProcessor } from '../apps/desktop/src/backend/perception/videoProcessor.js';
 import { ArletexBackendServer } from '../apps/desktop/src/backend/server.js';
 
 const execAsync = promisify(execFile);

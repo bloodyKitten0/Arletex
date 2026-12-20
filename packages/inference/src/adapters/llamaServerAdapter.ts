@@ -196,7 +196,6 @@ export class LlamaServerAdapter implements IInferenceProvider {
       'Visual frame or environmental state verified',
       '[Active Psychology Engine',
       '[Digital Agency Reality Grounding]',
-      '\n```json',
       'Track is playing now',
       'System audio volume:',
       'Ambient desktop audio stream captured',
@@ -237,7 +236,7 @@ export class LlamaServerAdapter implements IInferenceProvider {
       top_p: effectiveConfig.topP ?? 0.9,
       min_p: 0.05,
       max_tokens: effectiveConfig.maxTokens ?? 2048,
-      repeat_penalty: (effectiveConfig as any).repeatPenalty ?? 1.05,
+      repeat_penalty: (effectiveConfig as any).repeatPenalty ?? 1.04,
       frequency_penalty: (effectiveConfig as any).frequencyPenalty ?? 0.0,
       presence_penalty: (effectiveConfig as any).presencePenalty ?? 0.0,
       repeat_last_n: 64,
@@ -281,15 +280,20 @@ export class LlamaServerAdapter implements IInferenceProvider {
         errBody.includes('exceed_context_size_error') ||
         errBody.toLowerCase().includes('context size has been exceeded') ||
         errBody.toLowerCase().includes('failed to find free space in the kv cache');
-      if ((response.status === 400 || response.status === 500) && isContextExceeded) {
+      if (
+        (response.status === 400 || response.status === 500) &&
+        isContextExceeded &&
+        ((options as any)._contextRetryCount ?? 0) < 2
+      ) {
         this.logger.warn(
           `[Llama] Request exceeded context size. Attempting automatic context pruning and retry.`,
         );
         const prunedMessages = this.pruneMessagesForContext(messages);
-        if (prunedMessages && prunedMessages.length > 0) {
+        if (prunedMessages && prunedMessages.length > 0 && prunedMessages.length < messages.length) {
           return this.streamChat({
             ...options,
             messages: prunedMessages,
+            ...({ _contextRetryCount: ((options as any)._contextRetryCount ?? 0) + 1 } as any),
           });
         }
       }
@@ -322,7 +326,7 @@ export class LlamaServerAdapter implements IInferenceProvider {
     const emitDone = (finishReason = 'stop') => {
       if (!isDoneEmitted) {
         isDoneEmitted = true;
-        const text = fullContent || fullReasoning;
+        const text = fullContent;
         safeOnChunk({
           requestId,
           conversationId,
@@ -395,7 +399,7 @@ export class LlamaServerAdapter implements IInferenceProvider {
           if (delta) {
             fullContent += delta;
             const scriptMatch = fullContent.match(
-              /(\.?[_gG]etResponse\s*\(|(?:^|\n)\s*(?:Proof|User|You)\s*:|<\/?user|<\/?assistant|<\|im_start\||<\|im_end\||[㈑濩]|(?:^|\n)\s*(?:user|assistant)\s*[\n:]|:\s*\n-\s*Current Persistent Mood|(?:^|\n)\s*Action completed successfully!|(?:^|\n)\s*Ambient audio stream captured|(?:^|\n)\s*Visual frame or environmental state verified|\n```json|(?:^|\n)\s*Track is playing now|(?:^|\n)\s*System audio volume:|(?:^|\n)\s*Your response must be in this format|(?:^|\n)\s*A new message arrived|(?:^|\n)\s*-\s*\[(?:Active Psychology|Digital Agency|Direct Dialogue|Homeostasis|Unified Taxonomy)|(?:^|\n)\s*The Spotify Web Player|(?:^|\n)\s*Conversation Partner:|(?:^|\n)\s*Identity & Email:|(?:^|\n)\s*\[Direct Dialogue Context|(?:^|\n)\s*(?:Do not output|NEVER output|Do not write)\b|\bGoogle\s+Chrome\s+Profile\b)/i,
+              /(\.?[_gG]etResponse\s*\(|(?:^|\n)\s*(?:Proof|User|You)\s*:|<\/?user|<\/?assistant|<\|im_start\||<\|im_end\||[㈑濩]|(?:^|\n)\s*(?:user|assistant)\s*[\n:]|:\s*\n-\s*Current Persistent Mood|(?:^|\n)\s*Action completed successfully!|(?:^|\n)\s*Ambient audio stream captured|(?:^|\n)\s*Visual frame or environmental state verified|(?:^|\n)\s*Track is playing now|(?:^|\n)\s*System audio volume:|(?:^|\n)\s*Your response must be in this format|(?:^|\n)\s*A new message arrived|(?:^|\n)\s*-\s*\[(?:Active Psychology|Digital Agency|Direct Dialogue|Homeostasis|Unified Taxonomy)|(?:^|\n)\s*The Spotify Web Player|(?:^|\n)\s*Conversation Partner:|(?:^|\n)\s*Identity & Email:|(?:^|\n)\s*\[Direct Dialogue Context|(?:^|\n)\s*(?:Do not output|NEVER output|Do not write)\b|\bGoogle\s+Chrome\s+Profile\b)/i,
             );
             if (scriptMatch && scriptMatch.index !== undefined) {
               this.logger.warn(
@@ -450,7 +454,7 @@ export class LlamaServerAdapter implements IInferenceProvider {
               conversationId,
               delta,
               reasoningDelta,
-              fullContent: fullContent || fullReasoning,
+              fullContent: fullContent,
               fullReasoning,
               isDone: false,
               finishReason: null,
@@ -484,14 +488,14 @@ export class LlamaServerAdapter implements IInferenceProvider {
             requestId,
             conversationId,
             delta: '',
-            fullContent: fullContent || fullReasoning,
+            fullContent: fullContent,
             fullReasoning,
             isDone: true,
             finishReason: 'cancelled',
             error: null,
           });
         }
-        return fullContent || fullReasoning;
+        return fullContent;
       }
       this.logger.error('[Llama] Error while reading stream chunks', err);
       if (!isDoneEmitted) {
@@ -500,7 +504,7 @@ export class LlamaServerAdapter implements IInferenceProvider {
           requestId,
           conversationId,
           delta: '',
-          fullContent: fullContent || fullReasoning,
+          fullContent: fullContent,
           fullReasoning,
           isDone: true,
           finishReason: 'error',
@@ -510,7 +514,7 @@ export class LlamaServerAdapter implements IInferenceProvider {
       throw err;
     }
 
-    return fullContent || fullReasoning;
+    return fullContent;
   }
 
   private pruneMessagesForContext(messages: any[]): any[] | null {
@@ -536,15 +540,17 @@ export class LlamaServerAdapter implements IInferenceProvider {
       return msg;
     });
 
-    // Priority-based compaction: preserve recent dialogue turns rather than dropping intervening history
+    // Priority-based compaction: preserve recent dialogue turns and keep BOTH core persona head and APE/retry tail intact
     const maxRecentTurns = 10;
     const recentHistory = sanitizedNonSystem.slice(-maxRecentTurns);
 
     let prunedSystemContent = systemMsg?.content;
-    if (typeof prunedSystemContent === 'string' && prunedSystemContent.length > 6000) {
-      prunedSystemContent =
-        prunedSystemContent.slice(0, 6000) +
-        '\n[Context trimmed for token budget while preserving core identity]';
+    if (typeof prunedSystemContent === 'string' && prunedSystemContent.length > 10000) {
+      const headBudget = 4200;
+      const tailBudget = 5500;
+      const head = prunedSystemContent.slice(0, headBudget);
+      const tail = prunedSystemContent.slice(-tailBudget);
+      prunedSystemContent = `${head}\n[Middle context trimmed for token budget while preserving core identity and live APE state]\n${tail}`;
     }
 
     const compacted: any[] = [];

@@ -11,9 +11,9 @@ import {
 } from '@arletex/database';
 import type Database from 'better-sqlite3';
 import { rootLogger } from '@arletex/core';
-import { ScreenReadingService } from '../apps/desktop/src/backend/screenReadingService.js';
-import { DeviceAgencyService } from '../apps/desktop/src/backend/deviceAgencyService.js';
-import { NotificationListenerService } from '../apps/desktop/src/backend/notificationListenerService.js';
+import { ScreenReadingService } from '../apps/desktop/src/backend/perception/screenReadingService.js';
+import { DeviceAgencyService } from '../apps/desktop/src/backend/services/deviceAgencyService.js';
+import { NotificationListenerService } from '../apps/desktop/src/backend/channels/notificationListenerService.js';
 
 describe('Embodied Screen Reading, Mouse/Keyboard Agency & Cross-Chat Memory', () => {
   let tempDir: string;
@@ -223,7 +223,7 @@ describe('Embodied Screen Reading, Mouse/Keyboard Agency & Cross-Chat Memory', (
   describe('Embodied Action Parsing & Anti-Hallucination Device Trigger', () => {
     it('reliably triggers openChromeBrowser for YouTube when Proof asks to watch video (including typos like yotube)', async () => {
       const serverMod = await import('../apps/desktop/src/backend/server.js');
-      const deviceMod = await import('../apps/desktop/src/backend/deviceAgencyService.js');
+      const deviceMod = await import('../apps/desktop/src/backend/services/deviceAgencyService.js');
       const coreMod = await import('@arletex/core');
 
       const config = coreMod.createDefaultConfig({
@@ -282,7 +282,7 @@ describe('Embodied Screen Reading, Mouse/Keyboard Agency & Cross-Chat Memory', (
       expect(cleaned).toBe('Welcome back, Proof.  Here is our space.');
 
       // Case 5: AudioPerceptionService parses media metadata and transcribes
-      const audioMod = await import('../apps/desktop/src/backend/audioPerceptionService.js');
+      const audioMod = await import('../apps/desktop/src/backend/perception/audioPerceptionService.js');
       expect(audioMod.defaultAudioPerception).toBeDefined();
       const media = await audioMod.defaultAudioPerception.getMprisMediaMetadata();
       // Returns either object with title or null without throwing
